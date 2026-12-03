@@ -484,6 +484,33 @@ body{background:radial-gradient(1200px 700px at 10% -10%,#3b0b6b 0%,transparent 
 .sologrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
 .sologrid .btn{justify-content:flex-start}
 .mkt td,.mkt th{font-size:15px}
+
+/* ===== v2.1 readable game list ===== */
+.lvrow{margin-bottom:34px}
+.lvhead{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;padding:0 0 10px 14px;border-left:5px solid var(--lvc,#22d3ee);margin-bottom:14px}
+.lv1{--lvc:#4ade80}.lv2{--lvc:#22d3ee}.lv3{--lvc:#facc15}.lv4{--lvc:#fb923c}.lv5{--lvc:#ff2e88}
+.lvnum{font-family:var(--en);font-size:34px;color:var(--lvc);letter-spacing:.06em;line-height:1}
+.lvname{font-family:var(--hd);font-size:26px}
+.lvdesc{color:var(--mute);font-size:15px}
+.lvcount{margin-left:auto;font-size:13px;font-weight:800;color:var(--lvc);border:1px solid var(--lvc);border-radius:99px;padding:2px 10px}
+.glist{display:grid;grid-template-columns:repeat(auto-fill,minmax(470px,1fr));gap:14px}
+@media(max-width:560px){.glist{grid-template-columns:1fr}}
+.gcard{display:grid;grid-template-columns:170px 1fr;border-radius:18px;overflow:hidden;background:linear-gradient(135deg,#231650,#140c2e);border:1px solid #43307e;border-left:5px solid var(--lvc,#22d3ee);transition:transform .25s,border-color .25s,box-shadow .25s}
+.gcard:hover{transform:translateY(-3px);box-shadow:0 14px 40px -14px var(--lvc,#22d3ee)}
+.gimg{position:relative;min-height:100%;background:#1b1240}
+.gimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.gbody{padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.gtags{display:flex;gap:6px;flex-wrap:wrap}
+.gtags .chip{font-size:12px;padding:3px 9px}
+.gname{font-family:var(--hd);font-weight:400;font-size:26px;line-height:1.15;margin:2px 0 0}
+.gmath{font-size:14px;font-weight:800;color:var(--gold2)}
+.gdesc{font-size:15.5px;line-height:1.65;color:#ddd6f3;margin:2px 0 4px}
+.gacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+.gacts .btn-sm{padding:7px 11px;font-size:13px}
+@media(max-width:560px){.gcard{grid-template-columns:1fr}.gimg{height:150px}.gname{font-size:24px}}
+
+#planCards{display:block!important}
+@media(max-width:560px){.logo{font-size:17px;letter-spacing:.06em}.logo svg{width:26px;height:26px}.lvnum{font-size:28px}.lvname{font-size:22px}}
 </style>
 </head>
 <body>
@@ -553,7 +580,7 @@ body{background:radial-gradient(1200px 700px at 10% -10%,#3b0b6b 0%,transparent 
 
   <!-- PLAN -->
   <section class="sec" id="plan"><div class="wrap">
-    <div class="sec-h reveal"><div class="num">01</div><h2>THE PLAN · 4개의 관문</h2><p>쉬움 → 보통 → 어려움 → 지옥. 매일 <b>메인 매치</b>가 끝나면 관문 점수 상위 절반은 <b class="gold">생활동</b>, 하위 절반은 <b class="red">감옥동</b>. 관문 1위는 <b>연맹의 징표</b>로 한 명을 구하고, 감옥동은 <b>감옥 매치</b>로 탈옥에 도전합니다. 피스 상위 2명만 결승에 오릅니다.</p></div>
+    <div class="sec-h reveal"><div class="num">01</div><h2>THE PLAN · 5단계 17개의 관문</h2><p>입문 → 초급 → 중급 → 고급 → 마스터. 선생님이 오늘의 코스를 고르고, 관문마다 <b>메인 매치</b>가 끝나면 관문 점수 상위 절반은 <b class="gold">생활동</b>, 하위 절반은 <b class="red">감옥동</b>. 관문 1위는 <b>연맹의 징표</b>로 한 명을 구하고, 감옥동은 <b>감옥 매치</b>로 탈옥에 도전합니다. 피스 상위 2명만 결승에 오릅니다.</p></div>
     <div class="plan" id="planCards"></div>
     <div class="flow reveal"><span>메인 매치</span><i>→</i><span>생활동 / 감옥동</span><i>→</i><span>연맹의 징표</span><i>→</i><span class="p">감옥 매치</span><i>→</i><span>다음 관문</span><i>⋯</i><span class="f">결승 1:1</span></div>
   </div></section>
@@ -1822,13 +1849,14 @@ VIDEOS.intro.scenes[5].say='모든 관문이 끝나면 피스 상위 두 명만 
 /* ---------- home page (17 games) ---------- */
 renderHome=function(){
   $('#heroArt').src=ASSETS.hero;$('#pvArt').src=ASSETS.presenter;
-  $('#planCards').innerHTML=[1,2,3,4,5].map(l=>`<div class="lvrow reveal"><div class="lvhead"><span class="tag ${LV[l][1]}" style="font-size:15px">LV.${l} ${LV[l][0]}</span><span class="mute">${['','관찰하며 감각 깨우기','원리를 익히는 도전','기억과 추리를 함께','정보와 자원을 관리하기','끝까지 읽고 증명하기 · 결승'][l]}</span></div><div class="plan">${ORDER.filter(k=>STAGES[k].lvn===l).map(k=>{const s=STAGES[k];return`<div class="pcard st-${k}">${img(k,'pimg')}<div class="row" style="gap:6px"><span class="tag ${s.lv}">${s.level}</span><span class="chip">${s.cat}</span><span class="chip m">${s.mode}</span></div><div class="gname">${s.title}</div><div class="math">∑ ${s.math}</div><p>${s.desc}</p><div class="acts"><button class="btn btn-red btn-sm" onclick="PV.open('${k}')">🎤 진행자</button><button class="btn btn-ghost btn-sm" onclick="Video.open('${k}')">🎬 애니메이션</button><button class="btn btn-ghost btn-sm" onclick="UI.openSoloFor('${k}')">😈 연습</button></div></div>`}).join('')}</div></div>`).join('');
+  $('#planCards').innerHTML=[1,2,3,4,5].map(l=>`<div class="lvrow reveal lv${l}"><div class="lvhead"><span class="lvnum">LV.${l}</span><span class="lvname">${LV[l][0]}</span><span class="lvdesc">${['','관찰하며 감각 깨우기','원리를 익히는 도전','기억과 추리를 함께','정보와 자원을 관리하기','끝까지 읽고 증명하기 · 결승'][l]}</span><span class="lvcount">${ORDER.filter(k=>STAGES[k].lvn===l).length}게임</span></div><div class="glist">${ORDER.filter(k=>STAGES[k].lvn===l).map(k=>{const s=STAGES[k];return`<article class="gcard st-${k}"><div class="gimg">${img(k)}</div><div class="gbody"><div class="gtags"><span class="chip">${s.cat}</span><span class="chip m">${s.mode}</span></div><h3 class="gname">${s.title}</h3><div class="gmath">∑ ${s.math}</div><p class="gdesc">${s.desc}</p><div class="gacts"><button class="btn btn-red btn-sm" onclick="PV.open('${k}')">🎤 진행자</button><button class="btn btn-ghost btn-sm" onclick="Video.open('${k}')">🎬 애니메이션</button><button class="btn btn-ghost btn-sm" onclick="showRuleJump('${k}')">📖 룰북</button><button class="btn btn-ghost btn-sm" onclick="UI.openSoloFor('${k}')">😈 연습</button></div></div></article>`}).join('')}</div></div>`).join('');
   $('#vgrid').innerHTML=['intro',...ORDER,'prison'].filter(k=>k!=='gradation').map(k=>`<div class="vcard reveal"><div class="vthumb">${img(k==='intro'?'presenter':k==='prison'?'zones':k,'','position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.75')}<div class="play" onclick="PV.open('${k}')">▶</div><span class="vbadge">${PVID[k]?'🎥 진행자 영상':'🎙 음성 카드'}</span></div><div class="vinfo"><b>${titleOf(k)}</b><div class="row" style="margin-top:8px"><button class="btn btn-red btn-sm" onclick="PV.open('${k}')">🎤 진행자</button>${VIDEOS[k]?`<button class="btn btn-ghost btn-sm" onclick="Video.open('${k}')">🎬 애니메이션</button>`:''}</div></div></div>`).join('');
   $('#ruleTabs').innerHTML=ORDER.concat(['prison']).map((k,i)=>`<button class="${i?'':'on'}" data-k="${k}">${k==='prison'?'감옥 매치':STAGES[k].title}</button>`).join('');
   $$('#ruleTabs button').forEach(b=>b.onclick=()=>{$$('#ruleTabs button').forEach(x=>x.classList.toggle('on',x===b));showRule(b.dataset.k)});showRule('cubes');
   $('#atable').innerHTML=`<tr><th>게임</th><th>원작 구분</th><th>핵심 메커니즘</th><th>수학 개념</th><th>수학 연관도</th><th>교실판</th></tr>`+ANALYSIS.map(r=>`<tr class="pick"><td><b>${r[0]}</b></td><td><span class="chip ${/메인/.test(r[1])?'m':/감옥/.test(r[1])?'p':/유배/.test(r[1])?'x':/결승/.test(r[1])?'f':''}">${r[1]}</span></td><td class="mute">${r[2]}</td><td>${r[3]}</td><td class="stars">${'★'.repeat(r[4])}${'☆'.repeat(5-r[4])}</td><td><b style="color:var(--pink)">✔ 수록</b></td></tr>`).join('');
   $('#sites').innerHTML=SITES.map(s=>`<div class="step"><b>${s[0]}</b><p class="mute" style="font-size:13px">${s[1]}</p></div>`).join('');
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});$$('.reveal').forEach(e=>io.observe(e));};
+window.showRuleJump=k=>{const b=$(`#ruleTabs [data-k="${k}"]`);if(b){b.click();$('#rules').scrollIntoView({behavior:'smooth'})}};
 UI.openSoloFor=k=>{UI.openSolo();$('#sName').focus();toast(`닉네임을 쓰고 「${STAGES[k].title}」을 누르세요`)};
 ANALYSIS.forEach(r=>{if(r[0]==='포인트 오목')r[1]='유배지 최후의 대결';if(r[0]==='만국기')r[1]='유배지 매치';r[5]=1});
 </script>
