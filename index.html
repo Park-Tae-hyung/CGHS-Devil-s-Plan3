@@ -541,6 +541,7 @@ body{background:radial-gradient(1200px 700px at 10% -10%,#3b0b6b 0%,transparent 
  #jRoomBanner{padding:8px!important;margin:4px 0 8px!important;font-size:14px}
  #jRoomBanner small{font-size:11px}
 }
+.givebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;margin:14px auto 4px;padding:10px 12px;border-radius:14px;background:#ffffff0d;border:1px dashed #ffffff33;max-width:560px;text-align:center;font-size:14px}.givebar.ok{border-style:solid;border-color:#a3e63566;background:#a3e6351a}
 </style>
 </head>
 
@@ -673,6 +674,7 @@ body{background:radial-gradient(1200px 700px at 10% -10%,#3b0b6b 0%,transparent 
     <div id="hNet" class="status-pill">연결 준비 중</div>
     <button class="btn btn-ghost btn-sm" onclick="UI.openVideoForStage()">🎬 룰 영상</button>
     <button class="btn btn-ghost btn-sm" onclick="Host.addBot()">🤖 봇 추가</button>
+    <button class="btn btn-ghost btn-sm" id="hAuto" onclick="Host.toggleAuto()">⏸ 자동 멈춤</button>
     <button class="btn btn-ghost btn-sm" id="hEnd" onclick="Host.endNow()">⏹ 지금 마감</button>
     <button class="btn btn-red" id="hNext" onclick="Host.next()">다음 ▶</button>
   </div>
@@ -1022,7 +1024,8 @@ if('speechSynthesis' in window)speechSynthesis.onvoiceschanged=()=>{};
 /* =========================================================
    ENGINE — authoritative game state (runs on host / solo)
    ========================================================= */
-const TIMES={rect:[100,120,130,140],towerDeclare:20,towerBuild:[60,75,90,90],hitPick:15,hitBet:15,hitHS:12,eqCompose:100,eqGuess:300,token:25,ready:3,prison:200};
+const AUTOADV={roundResult:9,stageResult:10,prisonResult:8},GIVEUP=new Set(['rect','hidden','grass','pieces','symmetry','magic','fence','colorlink']);
+const TIMES={rect:[80,100,120,140],towerDeclare:20,towerBuild:[60,80,100,100],hitPick:15,hitBet:12,hitHS:10,eqCompose:90,eqGuess:300,token:25,ready:3,prison:200};
 const TEAMS=[{n:'레드',c:'#ff2e88'},{n:'블루',c:'#3b82f6'},{n:'라임',c:'#a3e635'},{n:'퍼플',c:'#a855f7'},{n:'오렌지',c:'#fb923c'},{n:'시안',c:'#22d3ee'}];
 const BOTNAMES=['메피스토','벨리알','아스모','릴리스','바알','레비아','아자젤','마몬','루시퍼','베헤모스'];
 
@@ -1051,7 +1054,21 @@ class Engine{
   /* ---------- phase machinery ---------- */
   setPhase(phase,sub,sec,onEnd){clearTimeout(this._t);clearInterval(this._tk);this._bt.forEach(clearTimeout);this._bt=[];this.phase=phase;this.sub=sub||'';const id=++this.pid;this._end=onEnd?()=>{if(this.pid===id){this._end=null;onEnd()}}:null;
     if(sec){this.dur=sec*1000*(phase==='round'&&sub!=='ready'?this.st.ts:1);this.deadline=Date.now()+this.dur;this._t=setTimeout(()=>this._end&&this._end(),this.dur)}else{this.dur=0;this.deadline=0}
+    this.adv=false;if(!sec&&AUTOADV[phase]&&this.autoOn())this.armAuto(AUTOADV[phase],()=>this.next());
+    if(phase==='stageIntro'||phase==='finalIntro')this.rdy={};
     this.botsAct();this.changed()}
+  autoOn(){return !this.solo&&this.st.auto!==false&&!this.hold}
+  armAuto(sec,f){const id=this.pid;clearTimeout(this._t);this.dur=sec*1000;this.deadline=Date.now()+this.dur;this.adv=true;this._end=()=>{if(this.pid===id){this._end=null;this.adv=false;f()}};this._t=setTimeout(()=>this._end&&this._end(),this.dur)}
+  setHold(b){this.hold=!!b;if(this.hold){if(this.adv){clearTimeout(this._t);this._end=null;this.deadline=0;this.dur=0;this.adv=false}}
+    else if(AUTOADV[this.phase])this.armAuto(AUTOADV[this.phase],()=>this.next());else if(this.phase==='token'&&this.tok&&this.tok.pick)this.armAuto(4,()=>this.goPrison());else this.checkReady();this.changed()}
+  readyStat(){const hs=this.humans().filter(p=>p.conn);return[hs.filter(p=>this.rdy&&this.rdy[p.id]).length,hs.length]}
+  checkReady(){if((this.phase!=='stageIntro'&&this.phase!=='finalIntro')||this.adv||!this.autoOn())return;const[n,m]=this.readyStat();if(m&&n>=m)this.armAuto(3,()=>this.next())}
+  doneStat(){if(this.phase!=='round'||this.sub==='ready'||!this.R)return null;const k=this.stage,P=PLUG[k],R=this.R,s=this.sub;let qs=this.active(),f;
+    if(P){qs=qs.filter(q=>!(P.skip&&P.skip(this,q)));f=d=>d._ok}
+    else if(k==='rect')f=d=>d.done||d._gave;else if(k==='tower')f=d=>s==='declare'?d.bet:d.sub;
+    else if(k==='hit')f=d=>s==='pick'?d.pub.length:s==='bet'?d.bet:(d.stay||d.acted===R.step);
+    else if(k==='lights'){qs=R.fin.map(i=>this.players[i]).filter(Boolean);f=d=>s==='compose'?d.secret:d.done}else return null;
+    return[qs.filter(q=>!q.d||f(q.d)).length,qs.length]}
   fire(){if(this._end){clearTimeout(this._t);const f=this._end;f()}}
   endNow(){if(this.phase==='round'||this.phase==='token'||this.phase==='prison')this.fire()}
   next(){switch(this.phase){
@@ -1090,12 +1107,14 @@ class Engine{
   act(p,m){const k=this.stage,d=p.d,R=this.R,s=this.sub;
     if(this.phase==='token'&&m.a==='token'&&this.tok&&this.tok.by===p.id&&!this.tok.pick){this.doToken(m.pid);return}
     if(this.phase==='prison'&&m.a==='prison'&&this.pr&&this.pr.ids.includes(p.id)&&!this.pr.res[p.id]){const win=!!m.win;this.pr.res[p.id]={win,my:+m.my||0,dv:+m.dv||0};if(win){p.zone='life';this.gain(p,2)}else this.gain(p,-1);if(this.pr.ids.every(i=>this.pr.res[i]))this.fire();return}
+    if((this.phase==='stageIntro'||this.phase==='finalIntro')&&m.a==='ready'){if(!this.rdy)this.rdy={};this.rdy[p.id]=true;this.checkReady();return}
     if(this.phase!=='round'||!d)return;
+    if(m.a==='giveup'&&GIVEUP.has(k)&&s!=='ready'){d._gave=true;d._ok=true;const P=PLUG[k];if(this.active().every(q=>!q.d||(P?(q.d._ok||(P.skip&&P.skip(this,q))):(q.d.done||q.d._gave))))this.fire();return}
     if(PLUG[k]){const P=PLUG[k];if(P.act(this,p,m,s)){d._ok=true;if(this.active().every(q=>!q.d||q.d._ok||(P.skip&&P.skip(this,q))))this.fire()}return}
     if(k==='rect'&&s==='play'&&m.a==='rect'){const[r1,c1,r2,c2]=m.r.map(Number),key=`${r1},${c1},${r2},${c2}`;
       if(R.pz.sols.includes(key)&&!d.found.includes(key)){d.found.push(key);d.mine++;this.gain(p,1);
         if(d.found.length===R.pz.sols.length&&!d.done){if(this.teamMode&&p.team!=null){R.tfin.push(p.team);this.list().forEach(q=>{if(q.team===p.team&&q.d)q.d.done=true})}else{d.done=true;R.finish.push(p.id)}}
-        if(this.active().every(q=>q.d&&q.d.done))this.fire()}}
+        if(this.active().every(q=>q.d&&(q.d.done||q.d._gave)))this.fire()}}
     if(k==='tower'){if(s==='declare'&&m.a==='bet'){d.bet=clamp(+m.v|0,1,3);if(this.active().every(q=>q.d&&q.d.bet))this.fire()}
       if(s==='build'&&m.a==='tower'&&!d.sub){const ids=(m.ids||[]).map(Number);if(new Set(ids).size!==ids.length||ids.length!==R.pz.H)return;
         const bl=ids.map(i=>R.pz.pool[i]);if(bl.some(b=>!b))return;d.sub=ids;d.val=Tower.eval(bl);d.ok=d.val===R.pz.target;d.at=Date.now();if(d.ok)R.order.push(p.id);
@@ -1150,7 +1169,7 @@ class Engine{
   prisonOn(){return this.st.prison==='every'||(this.st.prison==='alt'&&this.si%2===1)}
   goPrison(){this.tok=null;const prison=this.list().filter(p=>p.zone==='prison');if(this.si+1<this.seq.length&&prison.length&&this.prisonOn()){this.pr={ids:prison.map(p=>p.id),res:{}};this.setPhase('prison','',TIMES.prison,()=>this.endPrison())}else this.nextStage()}
   endPrison(){const pr=this.pr;pr.ids.forEach(id=>{if(!pr.res[id]){const p=this.players[id];if(p){pr.res[id]={win:false,my:0,dv:0,auto:true};this.gain(p,-1)}}});this.setPhase('prisonResult')}
-  doToken(id){if(!this.tok||this.tok.pick||!this.tok.choices.includes(id))return;this.tok.pick=id;const p=this.players[id];p.zone='life';p.pieces+=2;this._end=null;clearTimeout(this._t);this.deadline=0;this.changed()}
+  doToken(id){if(!this.tok||this.tok.pick||!this.tok.choices.includes(id))return;this.tok.pick=id;const p=this.players[id];p.zone='life';p.pieces+=2;this._end=null;clearTimeout(this._t);this.deadline=0;this.dur=0;if(this.autoOn())this.armAuto(4,()=>this.goPrison());this.changed()}
   nextStage(){this.tok=null;this.pr=null;this.si++;if(this.si>=this.seq.length){const r=this.ranked();this.champ={id:r[0]&&r[0].id,name:r[0]&&r[0].name,how:'pieces'};this.res=null;this.setPhase('champion');SFX.fanfare();return}this.enterStage()}
   /* ---------- bots ---------- */
   botsAct(){const bots=this.list().filter(p=>p.bot);if(!bots.length)return;const k=this.stage,s=this.sub,R=this.R,L=(ms,f)=>this._bt.push(setTimeout(f,ms*Math.max(.4,this.st.ts)));
@@ -1174,7 +1193,9 @@ class Engine{
   flush(){this.humans().forEach(p=>{if(p.conn)this.sendFn(p.id,{t:'view',v:this.viewFor(p.id)})});this.onChange(this)}
   pub(p){return{id:p.id,name:p.name,pieces:p.pieces,zone:p.zone,ss:p.ss,bot:p.bot,conn:p.conn||p.bot,team:p.team}}
   viewFor(id){const p=this.players[id],k=this.stage,R=this.R,s=this.sub;const v={phase:this.phase,sub:s,si:this.si,seq:this.seq,stage:k,ri:this.ri,rounds:this.rounds,remain:this.deadline?Math.max(0,this.deadline-Date.now()):0,dur:this.dur,code:this.code,solo:this.solo,
-      me:p?this.pub(p):null,board:this.ranked().map(q=>this.pub(q)),teams:this.teamTable('pieces'),teamN:+this.st.teams||0};
+      me:p?this.pub(p):null,board:this.ranked().map(q=>this.pub(q)),teams:this.teamTable('pieces'),teamN:+this.st.teams||0,adv:this.adv?1:0,hold:this.hold?1:0};
+    if(this.phase==='stageIntro'||this.phase==='finalIntro'){const[n,m]=this.readyStat();v.rdy={me:!!(p&&this.rdy&&this.rdy[p.id]),n,m}}
+    if(this.phase==='round'&&p&&p.d&&GIVEUP.has(k)&&s!=='ready'){v.give=1;v.gave=p.d._gave?1:0;const ds=this.doneStat();if(ds)v.ds=ds}
     if(this.phase==='round'&&R&&s!=='ready'&&p){this.ensureD(p);const d=p.d;
       if(PLUG[k]){const P=PLUG[k];v.pz=P.pub(this,p);v.my=P.my(this,p);v.prog=P.prog?P.prog(this):null;v.myOk=!!d._ok}
       if(k==='rect'){v.pz={id:R.pz.id,grid:R.pz.grid,target:R.pz.target,n:R.pz.sols.length};v.my={found:d.found,done:d.done,mine:d.mine,team:p.team};v.prog=this.teamMode?(this.teamTable('ss')||[]).map(t=>({name:t.n+'팀',n:(R.tf[t.t]||[]).length,done:R.tfin.includes(t.t),c:t.c})):this.list().map(q=>({name:q.name,n:q.d?q.d.found.length:0,done:q.d&&q.d.done}))}
@@ -1587,13 +1608,13 @@ const adj=(a,b,n)=>Math.abs(Math.floor(a/n)-Math.floor(b/n))+Math.abs(a%n-b%n)==
 
 const PLUG={
  cubes:{gen(ri){const n=[3,4,4,5][Math.min(ri,3)];let h,t;do{h=[];for(let r=0;r<n;r++){h.push([]);for(let c=0;c<n;c++){const lim=Math.min(r?h[r-1][c]:5,c?h[r][c-1]:5);h[r].push(r+c===0?rnd(3,5):Math.max(0,rnd(lim-2,lim)))}}t=h.flat().reduce((a,b)=>a+b,0)}while(t<6);return{pz:{id:uid(),h},ans:t,order:[]}},
-  subs:E=>[{n:'play',t:[45,60,60,75][Math.min(E.ri,3)]}],initD:()=>({ans:null}),
+  subs:E=>[{n:'play',t:[40,55,60,70][Math.min(E.ri,3)]}],initD:()=>({ans:null}),
   act(E,p,m){if(m.a==='ans'&&p.d.ans==null){p.d.ans=+m.v;if(p.d.ans===E.R.ans)E.R.order.push(p.id);return true}},
   end(E){const g={},n={};E.list().forEach(p=>{const ok=p.d.ans===E.R.ans,o=E.R.order.indexOf(p.id);g[p.id]=ok?2+(ORD[o]||0):0;n[p.id]=p.d.ans==null?'미제출':ok?(o<3?`정답 ${o+1}등`:'정답'):`오답 (${p.d.ans})`});return{gains:g,note:n,x:{h:E.R.pz.h,ans:E.R.ans}}},
   pub:E=>E.R.pz,my:(E,p)=>({ans:p.d.ans}),prog:E=>E.list().map(q=>({name:q.name,done:q.d&&q.d.ans!=null})),
   bot(E,p,s,L,A){if(s==='play')L(rnd(8000,35000),A(p,{a:'ans',v:Math.random()<.7?E.R.ans:E.R.ans+pick([-2,-1,1,2])}))}},
  flags:{gen(ri){const k=[5,6,7][Math.min(ri,2)],pool=shuffle(FLAGS.map((_,i)=>i)),seq=pool.slice(0,k),opts=shuffle(pool.slice(0,k+3));return{seq,opts,k,id:uid()}},
-  subs:E=>[{n:'memo',t:E.R.k*2+3},{n:'answer',t:25+5*E.R.k}],initD:()=>({o:null}),
+  subs:E=>[{n:'memo',t:E.R.k*2+3},{n:'answer',t:15+3*E.R.k}],initD:()=>({o:null}),
   act(E,p,m,s){if(s==='answer'&&m.a==='order'&&!p.d.o){p.d.o=(m.o||[]).slice(0,E.R.k).map(Number);return true}},
   end(E){const g={},n={};E.list().forEach(p=>{const o=p.d.o||[];let c=0;E.R.seq.forEach((f,i)=>{if(o[i]===f)c++});const all=c===E.R.k;g[p.id]=c+(all?2:0);n[p.id]=`${c}/${E.R.k} 맞힘${all?' · 완벽 +2':''}`});return{gains:g,note:n,x:{seq:E.R.seq}}},
   pub(E){return E.sub==='memo'?{id:E.R.id,k:E.R.k,seq:E.R.seq}:{id:E.R.id,k:E.R.k,opts:E.R.opts}},my:(E,p)=>({o:p.d.o}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.o)})),
@@ -1612,7 +1633,7 @@ const PLUG={
   pub:E=>({id:E.R.id,conds:E.R.conds}),my:(E,p)=>({ok:p.d.ok,tries:p.d.tries,fail:p.d.fail}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.ok)})),
   bot(E,p,s,L,A){if(Math.random()<.6)L(rnd(15000,80000),A(p,{a:'code',v:E.R.ans}))}},
  heavy13:{stageInit(E){return{m:clamp(Math.ceil(E.list().length/3),2,6)}},stageP:()=>({used:[],free:true,pen:0}),
-  gen(){return{id:uid()}},subs:()=>[{n:'pick',t:25}],initD:()=>({w:null,e:null,free:false}),
+  gen(){return{id:uid()}},subs:()=>[{n:'pick',t:20}],initD:()=>({w:null,e:null,free:false}),
   act(E,p,m){if(m.a==='h13'&&p.d.w==null){const w=+m.w,e=+m.e;if(!(w>=0&&w<=6)||p.sd.used.includes(w)||!(e>=0&&e<E.S.m))return;p.d.w=w;p.d.e=e;p.d.free=!!m.free&&p.sd.free;return true}},
   end(E){const m=E.S.m,el=[...Array(m)].map((_,i)=>({name:String.fromCharCode(65+i),seq:[]})),g={},n={};
    const ps=E.list();ps.forEach(p=>{if(p.d.w==null){const av=[0,1,2,3,4,5,6].filter(x=>!p.sd.used.includes(x));p.d.w=pick(av.length?av:[0]);p.d.e=rnd(0,m-1)}});
@@ -1625,7 +1646,7 @@ const PLUG={
   end(E){const g={},n={};E.list().forEach(p=>{const r=p.d.res;g[p.id]=!r?0:r.win?3:r.my===r.dv?1:0;n[p.id]=!r?'미완료':`${r.my}:${r.dv} ${r.win?'승리 +3':r.my===r.dv?'무승부 +1':'패배'}`});return{gains:g,note:n,x:{}}},
   pub:E=>({id:E.R.id}),my:(E,p)=>({res:p.d.res}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.res)})),
   bot(E,p,s,L,A){L(rnd(30000,90000),()=>{const w=Math.random()<.45,a=rnd(2,5),b=w?a-1:a+rnd(0,1);A(p,{a:'grad',win:w,my:a,dv:b})()})}},
- either:{gen(ri){return{i:ri%EITHER.length,id:uid()}},subs:()=>[{n:'choose',t:25}],initD:()=>({c:null}),
+ either:{gen(ri){return{i:ri%EITHER.length,id:uid()}},subs:()=>[{n:'choose',t:20}],initD:()=>({c:null}),
   act(E,p,m){if(m.a==='pick'&&p.d.c==null&&(m.c===0||m.c===1)){p.d.c=m.c;return true}},
   end(E){const sc=EITHER[E.R.i],ps=E.list();ps.forEach(p=>{if(p.d.c==null)p.d.c=1});const cA=ps.filter(p=>p.d.c===0).length,cB=ps.length-cA,g={},n={};
    ps.forEach(p=>{const dice=rnd(1,6);g[p.id]=sc.f(cA,cB,ps.length,p.d.c,dice);n[p.id]=`${p.d.c===0?sc.a:sc.b}${E.R.i===2&&p.d.c===1?` (🎲${dice})`:''}`});return{gains:g,note:n,x:{i:E.R.i,cA,cB}}},
@@ -1639,14 +1660,14 @@ const PLUG={
    return{gains:g,note:n,x:{p:S.p,last,rules:last?S.r.map(k=>MKT.rules[k].d):null}}},
   pub:E=>({id:E.R.id,p:E.S.p,names:MKT.names}),my:(E,p)=>({cash:p.sd.cash,h:p.sd.h,ok:p.d.ok}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.ok)})),
   bot(E,p,s,L,A){L(rnd(3000,20000),()=>{const pr=E.S.p.map(x=>x[x.length-1]);let cash=p.sd.cash+p.sd.h.reduce((a,x,i)=>a+x*pr[i],0);const h=[0,0,0];for(let t=0;t<6;t++){const i=rnd(0,2);if(cash>=pr[i]){h[i]++;cash-=pr[i]}}A(p,{a:'trade',h})()})}},
- gems:{gen(ri,E){const mult=Math.max(1,Math.ceil(E.list().length/6));return{vals:shuffle([12,8,6,4]).map(v=>v*mult),id:uid()}},subs:()=>[{n:'sell',t:25}],initD:()=>({hand:[rnd(0,3),rnd(0,3),rnd(0,3)],sell:null}),
+ gems:{gen(ri,E){const mult=Math.max(1,Math.ceil(E.list().length/6));return{vals:shuffle([12,8,6,4]).map(v=>v*mult),id:uid()}},subs:()=>[{n:'sell',t:20}],initD:()=>({hand:[rnd(0,3),rnd(0,3),rnd(0,3)],sell:null}),
   act(E,p,m){if(m.a==='sell'&&p.d.sell==null){const i=clamp(+m.i|0,0,2);p.d.sell=p.d.hand[i];return true}},
   end(E){const ps=E.list();ps.forEach(p=>{if(p.d.sell==null)p.d.sell=pick(p.d.hand)});const cnt=[0,0,0,0];ps.forEach(p=>cnt[p.d.sell]++);const pay=E.R.vals.map((v,t)=>cnt[t]?Math.min(12,Math.floor(v/cnt[t])):0),g={},n={};
    ps.forEach(p=>{g[p.id]=pay[p.d.sell];n[p.id]=`${GEMN[p.d.sell]} ${E.R.vals[p.d.sell]}÷${cnt[p.d.sell]}`});return{gains:g,note:n,x:{vals:E.R.vals,cnt,pay}}},
   pub:E=>({id:E.R.id,vals:E.R.vals}),my:(E,p)=>({hand:p.d.hand,sell:p.d.sell}),prog:E=>E.list().map(q=>({name:q.name,done:q.d&&q.d.sell!=null})),
   bot(E,p,s,L,A){L(rnd(2000,15000),A(p,{a:'sell',i:rnd(0,2)}))}},
  auction:{stageP:()=>({board:Array(9).fill(null),cr:30}),
-  gen(ri,E){const K=clamp(Math.ceil(E.list().length/2),3,8);return{tiles:[...Array(K)].map(()=>rnd(1,9)),id:uid()}},subs:()=>[{n:'bid',t:30}],initD:()=>({t:null,b:0,c:null,at:0}),
+  gen(ri,E){const K=clamp(Math.ceil(E.list().length/2),3,8);return{tiles:[...Array(K)].map(()=>rnd(1,9)),id:uid()}},subs:()=>[{n:'bid',t:25}],initD:()=>({t:null,b:0,c:null,at:0}),
   act(E,p,m){if(m.a==='bid'&&p.d.t==null){const t=+m.t,b=Math.floor(+m.b||0),c=+m.c;if(!(t>=0&&t<E.R.tiles.length)||b<0||b>p.sd.cr||!(c>=0&&c<9)||p.sd.board[c]!=null)return;Object.assign(p.d,{t,b,c,at:Date.now()});return true}},
   end(E){const ps=E.list(),won=E.R.tiles.map(()=>null);E.R.tiles.forEach((v,ti)=>{const bs=ps.filter(p=>p.d.t===ti&&p.d.b>0).sort((a,b)=>b.d.b-a.d.b||a.d.at-b.d.at);if(bs[0]){const w=bs[0];w.sd.cr-=w.d.b;w.sd.board[w.d.c]=v;won[ti]={name:w.name,b:w.d.b}}});
    const last=E.ri+1>=E.rounds,g={},n={};ps.forEach(p=>{let s=0,l15=0;if(last)lines3.forEach(L=>{if(L.every(i=>p.sd.board[i]!=null)){const sm=L.reduce((a,i)=>a+p.sd.board[i],0);if(sm===15){s+=3;l15++}else s+=1}});g[p.id]=s;const wi=won.findIndex(w=>w&&w.name===p.name);n[p.id]=(wi>=0?`${E.R.tiles[wi]} 낙찰`:'낙찰 없음')+(last?` · 줄 점수 ${s}${l15?` (15줄 ${l15})`:''}`:'')});
@@ -1654,7 +1675,7 @@ const PLUG={
   pub:E=>({id:E.R.id,tiles:E.R.tiles}),my:(E,p)=>({board:p.sd.board,cr:p.sd.cr,t:p.d.t,b:p.d.b,c:p.d.c}),prog:E=>E.list().map(q=>({name:q.name,done:q.d&&q.d.t!=null})),
   bot(E,p,s,L,A){L(rnd(3000,20000),()=>{const em=p.sd.board.map((v,i)=>v==null?i:-1).filter(i=>i>=0);if(!em.length)return;A(p,{a:'bid',t:rnd(0,E.R.tiles.length-1),b:Math.min(p.sd.cr,rnd(1,7)),c:pick(em)})()})}},
  roulette:{gen(){return{dev:rnd(0,5),k:0,open:[],stop:false,bust:false,id:uid()}},
-  subs:E=>[0,1,2,3,4].map(k=>({n:'s'+k,t:15,after:E=>PLUG.roulette.reveal(E)})),
+  subs:E=>[0,1,2,3,4].map(k=>({n:'s'+k,t:12,after:E=>PLUG.roulette.reveal(E)})),
   initD:()=>({in:true,pot:0,bank:0,c:null,peek:null,bust:false,all:false}),skip:(E,q)=>!q.d||!q.d.in,
   act(E,p,m){const d=p.d;if(m.a==='peek'&&d.in&&!d.peek&&p.pieces>=1){E.gain(p,-1);d.peek={k:E.R.k,safe:E.R.k!==E.R.dev};return}if(m.a==='rr'&&d.in&&d.c==null){d.c=m.stay?'stay':'leave';return true}},
   reveal(E){const R=E.R,k=R.k;E.list().forEach(p=>{const d=p.d;if(!d||!d.in)return;if(d.c!=='stay'){d.in=false;d.bank=d.pot}d.c=null});
@@ -1669,7 +1690,7 @@ const PLUG={
  omok:{N:9,stageInit(E){const S={board:Array(81).fill(null),win:null,tm:{},last:[]};if(!E.teamMode)E.list().forEach((p,i)=>S.tm[p.id]=i%2);return S},stageP:()=>({b:30}),
   team(E,p){return E.teamMode?(p.team??0):(E.S.tm[p.id]??(E.S.tm[p.id]=Object.keys(E.S.tm).length%2))},
   teams(E){const T=E.teamMode?+E.st.teams:2;return[...Array(T).keys()]},
-  gen(){return{turn:0,id:uid()}},subs:()=>[...Array(14)].map((_,i)=>({n:'t'+(i+1),t:22,after:E=>PLUG.omok.resolve(E)})),initD:()=>({cell:null,bid:0}),
+  gen(){return{turn:0,id:uid()}},subs:()=>[...Array(14)].map((_,i)=>({n:'t'+(i+1),t:20,after:E=>PLUG.omok.resolve(E)})),initD:()=>({cell:null,bid:0}),
   act(E,p,m){if(m.a==='om'&&p.d.cell==null){const c=+m.c,b=Math.floor(+m.b||0);if(!(c>=0&&c<81)||E.S.board[c]!=null||b<0||b>p.sd.b)return;p.d.cell=c;p.d.bid=b;return true}},
   resolve(E){const S=E.S,P=PLUG.omok,moves=[];P.teams(E).forEach(t=>{const mem=E.list().filter(p=>P.team(E,p)===t&&p.d&&p.d.cell!=null);if(!mem.length)return;const by={};mem.forEach(p=>{(by[p.d.cell]=by[p.d.cell]||{c:p.d.cell,b:0,n:0,ps:[]});by[p.d.cell].b+=p.d.bid;by[p.d.cell].n++;by[p.d.cell].ps.push(p)});const best=Object.values(by).sort((a,b)=>b.b-a.b||b.n-a.n||Math.random()-.5)[0];moves.push({t,...best})});
    const byCell={};moves.forEach(m=>(byCell[m.c]=byCell[m.c]||[]).push(m));S.last=[];
@@ -1680,7 +1701,7 @@ const PLUG={
   pub(E){const P=PLUG.omok;return{id:E.R.id,board:E.S.board,turn:E.R.turn,last:E.S.last,teams:P.teams(E)}},my:(E,p)=>({team:PLUG.omok.team(E,p),b:p.sd.b,cell:p.d.cell,bid:p.d.bid}),prog:E=>E.list().map(q=>({name:q.name,done:q.d&&q.d.cell!=null})),
   bot(E,p,s,L,A){L(rnd(2000,14000),()=>{const S=E.S,t=PLUG.omok.team(E,p),em=S.board.map((v,i)=>v==null?i:-1).filter(i=>i>=0);const near=em.filter(i=>S.board.some((v,j)=>v===t&&adj(i,j,9)||v===t&&Math.abs(Math.floor(i/9)-Math.floor(j/9))===1&&Math.abs(i%9-j%9)===1));const c=pick(near.length?near:em.filter(i=>Math.abs(Math.floor(i/9)-4)<=2&&Math.abs(i%9-4)<=2).concat(em).slice(0,30));A(p,{a:'om',c,b:Math.min(p.sd.b,rnd(1,3))})()})}},
  colorlink:{gen(ri){const n=[5,6,6][Math.min(ri,2)],k=[3,4,5][Math.min(ri,2)],seg=snakeGen(n,k);return{id:uid(),n,ends:seg.map(s=>[s[0],s[s.length-1]]),sol:seg,order:[]}},
-  subs:E=>[{n:'play',t:[90,120,150][Math.min(E.ri,2)]}],initD:()=>({ok:false,wrong:0}),
+  subs:E=>[{n:'play',t:[100,140,180][Math.min(E.ri,2)]}],initD:()=>({ok:false,wrong:0}),
   valid(R,paths){const n=R.n,used=new Set();if(!Array.isArray(paths)||paths.length!==R.ends.length)return false;for(let k=0;k<paths.length;k++){const p=paths[k].map(Number),[a,b]=R.ends[k];if(p.length<2)return false;if(!((p[0]===a&&p[p.length-1]===b)||(p[0]===b&&p[p.length-1]===a)))return false;for(let i=0;i<p.length;i++){if(used.has(p[i])||p[i]<0||p[i]>=n*n)return false;used.add(p[i]);if(i&&!adj(p[i],p[i-1],n))return false}}return used.size===n*n},
   act(E,p,m){if(m.a==='cl'&&!p.d.ok){if((p.bot&&m.bot)||PLUG.colorlink.valid(E.R,m.paths)){p.d.ok=true;E.R.order.push(p.id);return true}p.d.wrong++}},
   end(E){const g={},n={};E.list().forEach(p=>{const o=E.R.order.indexOf(p.id);g[p.id]=p.d.ok?3+(ORD[o]||0):0;n[p.id]=p.d.ok?`완성${o<3?` ${o+1}등`:''}`:'미완성'});return{gains:g,note:n,x:{n:E.R.n,sol:E.R.sol}}},
@@ -2010,7 +2031,7 @@ Object.assign(VIDEOS,{
 /* --- 잔디 깔기 --- */
 PLUG.grass={gen(ri){const n=7,m=7,blk=[];const nt=5+ri;while(blk.length<nt){const c=[rnd(0,n-1),rnd(0,m-1)];if(!blk.some(x=>x[0]===c[0]&&x[1]===c[1]))blk.push(c)}
     const tiles=shuffle([3,4,4,5,5,6,7]).map(s=>POLY.grow(s));return{pz:{id:uid(),n,m,blk,tiles,need:false},order:[]}},
-  subs:E=>[{n:'play',t:120}],initD:()=>({sub:false,cov:0,pl:null}),
+  subs:E=>[{n:'play',t:[100,130][Math.min(E.ri,1)]}],initD:()=>({sub:false,cov:0,pl:null}),
   act(E,p,m){if(m.a==='tiles'&&!p.d.sub){const cov=POLY.check(E.R.pz,E.R.pz.tiles,m.pl,false);if(cov<0){p.d.err=(p.d.err||0)+1;return}p.d.sub=true;p.d.cov=cov;p.d.pl=m.pl;return true}},
   end(E){const best=Math.max(0,...E.list().map(p=>p.d.cov));const g={},n={};E.list().forEach(p=>{const c=p.d.cov;g[p.id]=Math.floor(c/7)+(c&&c===best?1:0);n[p.id]=p.d.sub?`${c}칸 덮음${c===best&&c?' · 최다 +1':''}`:'미제출'});return{gains:g,note:n,x:{pz:E.R.pz,best,sample:(E.list().find(p=>p.d.cov===best)||{d:{}}).d.pl}}},
   pub:E=>E.R.pz,my:(E,p)=>({sub:p.d.sub,cov:p.d.cov,err:p.d.err||0}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.sub),txt:q.d&&q.d.sub?q.d.cov+'칸':''})),
@@ -2024,7 +2045,7 @@ PLUG.pieces={gen(ri){const sizes=[[4,4,5,5],[3,4,4,5,5],[4,4,5,5,6]][Math.min(ri
       const tiles=[],ans=[];sol.forEach((cs,i)=>{const k=rnd(0,3),nm=POLY.norm(cs),shape=POLY.rot(nm,k);tiles.push(shape);const mr=Math.min(...cs.map(x=>x[0])),mc=Math.min(...cs.map(x=>x[1]));ans.push({t:i,rot:(4-k)%4,r:nm[0][0]+mr,c:nm[0][1]+mc})});
       const ord=shuffle(tiles.map((_,i)=>i));return{pz:{id:uid(),n:N,m:N,blk,tiles:ord.map(i=>tiles[i]),need:true,total:sizes.reduce((a,b)=>a+b,0)},ans:ans.map(a=>({...a,t:ord.indexOf(a.t)})),order:[]}}
     return PLUG.grass.gen(0)},
-  subs:E=>[{n:'play',t:100+20*E.ri}],initD:()=>({ok:false,wrong:0}),
+  subs:E=>[{n:'play',t:[100,130,160][Math.min(E.ri,2)]}],initD:()=>({ok:false,wrong:0}),
   act(E,p,m){if(m.a==='tiles'&&!p.d.ok){const cov=POLY.check(E.R.pz,E.R.pz.tiles,m.pl,true);if(cov===E.R.pz.total){p.d.ok=true;E.R.order.push(p.id);return true}p.d.wrong++}},
   end(E){const g={},n={};E.list().forEach(p=>{g[p.id]=p.d.ok?3+S3.orderBonus(E,p):0;const o=E.R.order.indexOf(p.id);n[p.id]=p.d.ok?(o<3?`완성 ${o+1}등`:'완성'):'미완성'});return{gains:g,note:n,x:{pz:E.R.pz,sample:E.R.ans}}},
   pub:E=>E.R.pz,my:(E,p)=>({ok:p.d.ok,wrong:p.d.wrong}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.ok)})),
@@ -2034,7 +2055,7 @@ const SD_SH=['●','■','▲','★','◆','♥'],SD_CO=['#ff2e88','#22d3ee','#a
 PLUG.spotdiff={gen(ri){const C=6,Rw=4,N=C*Rw,orig=[...Array(N)].map(()=>Math.random()<.12?null:{s:rnd(0,5),c:rnd(0,5)});const k=Math.min(6,4+ri),idx=shuffle([...Array(N).keys()]).slice(0,k);const ch=orig.map(x=>x&&{...x});
     idx.forEach(i=>{const o=ch[i];if(!o){ch[i]={s:rnd(0,5),c:rnd(0,5)};return}const t=rnd(0,2);if(t===0){let c;do{c=rnd(0,5)}while(c===o.c);o.c=c}else if(t===1){let s;do{s=rnd(0,5)}while(s===o.s);o.s=s}else ch[i]=null});
     return{id:uid(),C,Rw,orig,ch,idx,k}},
-  subs:E=>[{n:'memo',t:15},{n:'find',t:30}],initD:()=>({mk:null}),
+  subs:E=>[{n:'memo',t:15},{n:'find',t:[20,25,30][Math.min(E.ri,2)]}],initD:()=>({mk:null}),
   act(E,p,m,s){if(s==='find'&&m.a==='sd'&&!p.d.mk){p.d.mk=[...new Set((m.c||[]).map(Number))].filter(i=>i>=0&&i<E.R.orig.length).slice(0,E.R.k);return true}},
   end(E){const g={},n={};E.list().forEach(p=>{const mk=p.d.mk||[],ok=mk.filter(i=>E.R.idx.includes(i)).length,bad=mk.length-ok;g[p.id]=Math.max(0,ok-bad);n[p.id]=p.d.mk?`${ok}/${E.R.k} 찾음${bad?` · 오답 ${bad}`:''}`:'미제출'});return{gains:g,note:n,x:{C:E.R.C,orig:E.R.orig,ch:E.R.ch,idx:E.R.idx}}},
   pub(E){return E.sub==='memo'?{id:E.R.id,C:E.R.C,items:E.R.orig,k:E.R.k}:{id:E.R.id+'f',C:E.R.C,items:E.R.ch,k:E.R.k}},my:(E,p)=>({mk:p.d.mk}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.mk)})),
@@ -2044,7 +2065,7 @@ const SY_CO=[null,'#ff2e88','#22d3ee','#ffd23f'];
 const SY={mir(t,r,c,N){return t==='v'?[r,N-1-c]:t==='h'?[N-1-r,c]:[N-1-r,N-1-c]},giv(t,r,c,N){return t==='h'?r<N/2:c<N/2},name:{v:'세로축 선대칭',h:'가로축 선대칭',p:'점대칭'}};
 PLUG.symmetry={gen(ri){const N=6,t=['v','h','p'][ri%3],full=S3.grid(N,N,()=>0);for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(SY.giv(t,r,c,N)){const v=Math.random()<.55?rnd(1,3):0;full[r][c]=v;const[y,x]=SY.mir(t,r,c,N);full[y][x]=v}
     const given=S3.grid(N,N,(r,c)=>SY.giv(t,r,c,N)?full[r][c]:null);return{id:uid(),N,t,full,given,order:[]}},
-  subs:E=>[{n:'play',t:90}],initD:()=>({ok:false,wrong:0,bad:null}),
+  subs:E=>[{n:'play',t:E.R.t==='p'?90:60}],initD:()=>({ok:false,wrong:0,bad:null}),
   act(E,p,m){if(m.a==='sy'&&!p.d.ok&&Array.isArray(m.g)){const N=E.R.N;let bad=0;for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(!SY.giv(E.R.t,r,c,N)&&(+((m.g[r]||[])[c])||0)!==E.R.full[r][c])bad++;if(!bad){p.d.ok=true;E.R.order.push(p.id);return true}p.d.wrong++;p.d.bad=bad}},
   end(E){const g={},n={};E.list().forEach(p=>{g[p.id]=p.d.ok?3+S3.orderBonus(E,p):0;const o=E.R.order.indexOf(p.id);n[p.id]=p.d.ok?(o<3?`완성 ${o+1}등`:'완성'):'미완성'});return{gains:g,note:n,x:{N:E.R.N,t:E.R.t,full:E.R.full}}},
   pub:E=>({id:E.R.id,N:E.R.N,t:E.R.t,given:E.R.given}),my:(E,p)=>({ok:p.d.ok,wrong:p.d.wrong,bad:p.d.bad}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.ok)})),
@@ -2057,7 +2078,7 @@ const PK={rk:r=>({1:'A',11:'J',12:'Q',13:'K'}[r]||String(r)),suit:['♠','♥','
   name:['하이카드','원페어','투페어','트리플','스트레이트','풀하우스','포카드'],pts:[0,1,2,3,3,4,5]};
 PLUG.mempoker={gen(){let deck=[];for(let r=1;r<=13;r++)for(let s=0;s<4;s++)deck.push({r,s});
     for(let t=0;t<40;t++){deck=shuffle(deck);const cards=deck.slice(0,8),sh=deck.slice(8,11);let best=0,bi=[0,1];for(let i=0;i<8;i++)for(let j=i+1;j<8;j++){const sc=PK.score([cards[i].r,cards[j].r,...sh.map(c=>c.r)]);if(sc>best){best=sc;bi=[i,j]}}if(best>=2||t===39)return{id:uid(),cards,sh,best,bi}}},
-  subs:E=>[{n:'memo',t:14},{n:'pick',t:35}],initD:()=>({pk:null,sc:0}),
+  subs:E=>[{n:'memo',t:14},{n:'pick',t:30}],initD:()=>({pk:null,sc:0}),
   act(E,p,m,s){if(s==='pick'&&m.a==='pk'&&!p.d.pk){const[i,j]=(m.i||[]).map(Number);if(!(i>=0&&j>=0&&i<8&&j<8&&i!==j))return;p.d.pk=[i,j];p.d.sc=PK.score([E.R.cards[i].r,E.R.cards[j].r,...E.R.sh.map(c=>c.r)]);return true}},
   end(E){const g={},n={};E.list().forEach(p=>{const sc=p.d.sc,top=p.d.pk&&sc===E.R.best;g[p.id]=p.d.pk?PK.pts[sc]+(top?1:0):0;n[p.id]=p.d.pk?`${PK.name[sc]}${top?' · 최고 족보 +1':''}`:'미제출'});return{gains:g,note:n,x:{cards:E.R.cards,sh:E.R.sh,best:E.R.best,bi:E.R.bi}}},
   pub(E){return E.sub==='memo'?{id:E.R.id,cards:E.R.cards,sh:null}:{id:E.R.id+'p',cards:null,sh:E.R.sh}},my:(E,p)=>({pk:p.d.pk,sc:p.d.sc}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.pk)})),
@@ -2067,7 +2088,7 @@ PLUG.piggy={gen(ri){const B=4,banks=[...Array(B)].map(()=>({k:1,w:1})),ev=[];con
     for(let i=0;i<ne;i++){const b=rnd(0,B-1);let k=rnd(0,3),w=rnd(0,3);if(k+w===0)k=1;if(k+w>4)w=4-k;banks[b].k+=k;banks[b].w+=w;ev.push({b,k,w})}
     const qb=rnd(0,B-1),qc=pick(['k','w']),q2c=pick(['k','w']);const tot=banks.reduce((a,x)=>a+x[q2c],0);
     return{id:uid(),B,ev,banks,q:[{t:`${qb+1}번 저금통의 ${qc==='k'?'검은':'흰'} 동전은 몇 개?`,a:banks[qb][qc]},{t:`네 저금통에 있는 ${q2c==='k'?'검은':'흰'} 동전은 모두 몇 개?`,a:tot}]}},
-  subs:E=>[{n:'watch',t:E.R.ev.length*3+3},{n:'answer',t:30}],initD:()=>({ans:null}),
+  subs:E=>[{n:'watch',t:E.R.ev.length*3+3},{n:'answer',t:25}],initD:()=>({ans:null}),
   act(E,p,m,s){if(s==='answer'&&m.a==='pg'&&!p.d.ans){p.d.ans=(m.v||[]).slice(0,2).map(x=>x===''||x==null?null:+x);return true}},
   end(E){const g={},n={};E.list().forEach(p=>{const a=p.d.ans||[];const c=E.R.q.filter((q,i)=>a[i]===q.a).length;g[p.id]=c*2;n[p.id]=p.d.ans?`${c}/2 정답`:'미제출'});return{gains:g,note:n,x:{q:E.R.q,banks:E.R.banks,ev:E.R.ev}}},
   pub(E){return E.sub==='watch'?{id:E.R.id,B:E.R.B,ev:E.R.ev}:{id:E.R.id+'q',B:E.R.B,q:E.R.q.map(x=>x.t)}},my:(E,p)=>({ans:p.d.ans}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.ans)})),
@@ -2078,7 +2099,7 @@ const MG={sym(g){const n=g.length,out=[];let a=g;for(let k=0;k<4;k++){a=a[0].map
   lines(n){const L=[];for(let i=0;i<n;i++){L.push([...Array(n)].map((_,j)=>[i,j]));L.push([...Array(n)].map((_,j)=>[j,i]))}L.push([...Array(n)].map((_,j)=>[j,j]));L.push([...Array(n)].map((_,j)=>[j,n-1-j]));return L},
   valid(g,n){const M=n*(n*n+1)/2,f=g.flat();if(f.length!==n*n||f.some(x=>!(x>=1&&x<=n*n))||new Set(f).size!==n*n)return false;return MG.lines(n).every(l=>l.reduce((s,[r,c])=>s+g[r][c],0)===M)}};
 PLUG.magic={gen(ri){const n=ri>=2?4:3,sol=pick(MG.sym(n===3?MG.base3:MG.base4)),hide=n===3?(ri?6:5):9;const cells=shuffle([...Array(n*n).keys()]).slice(0,hide);const given=sol.map((row,r)=>row.map((x,c)=>cells.includes(r*n+c)?null:x));return{id:uid(),n,sol,given,order:[]}},
-  subs:E=>[{n:'play',t:E.R.n===4?150:90}],initD:()=>({ok:false,wrong:0}),
+  subs:E=>[{n:'play',t:E.R.n===4?180:(E.ri?90:75)}],initD:()=>({ok:false,wrong:0}),
   act(E,p,m){if(m.a==='mg'&&!p.d.ok&&Array.isArray(m.g)){const n=E.R.n,g=S3.grid(n,n,(r,c)=>E.R.given[r][c]!=null?E.R.given[r][c]:+((m.g[r]||[])[c]));if(MG.valid(g,n)){p.d.ok=true;E.R.order.push(p.id);return true}p.d.wrong++}},
   end(E){const g={},n={};E.list().forEach(p=>{g[p.id]=p.d.ok?3+S3.orderBonus(E,p):0;const o=E.R.order.indexOf(p.id);n[p.id]=p.d.ok?(o<3?`완성 ${o+1}등`:'완성'):'미완성'});return{gains:g,note:n,x:{n:E.R.n,sol:E.R.sol,given:E.R.given}}},
   pub:E=>({id:E.R.id,n:E.R.n,given:E.R.given}),my:(E,p)=>({ok:p.d.ok,wrong:p.d.wrong}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.ok)})),
@@ -2105,7 +2126,7 @@ const FC={
 };
 PLUG.fence={gen(ri){const N=ri?5:4;let inR=FC.gen(N);if(!inR){inR=S3.grid(N,N,(r,c)=>r>0&&c>0&&r<N-1&&c<N-1)}const sol=FC.edges(inR,N),set=new Set(sol);
     const clue=S3.grid(N,N,(r,c)=>FC.cellEdges(r,c).filter(e=>set.has(e)).length);const show=S3.grid(N,N,(r,c)=>ri&&Math.random()<.25?null:clue[r][c]);return{id:uid(),N,clue:show,sol,order:[]}},
-  subs:E=>[{n:'play',t:E.R.N===5?150:110}],initD:()=>({ok:false,wrong:0,msg:''}),
+  subs:E=>[{n:'play',t:E.R.N===5?180:120}],initD:()=>({ok:false,wrong:0,msg:''}),
   act(E,p,m){if(m.a==='fc'&&!p.d.ok&&Array.isArray(m.e)){const err=FC.check(m.e.map(String).slice(0,200),E.R.N,E.R.clue);if(!err){p.d.ok=true;E.R.order.push(p.id);return true}p.d.wrong++;p.d.msg=err}},
   end(E){const g={},n={};E.list().forEach(p=>{g[p.id]=p.d.ok?3+S3.orderBonus(E,p):0;const o=E.R.order.indexOf(p.id);n[p.id]=p.d.ok?(o<3?`완성 ${o+1}등`:'완성'):'미완성'});return{gains:g,note:n,x:{N:E.R.N,clue:E.R.clue,sol:E.R.sol}}},
   pub:E=>({id:E.R.id,N:E.R.N,clue:E.R.clue}),my:(E,p)=>({ok:p.d.ok,wrong:p.d.wrong,msg:p.d.msg}),prog:E=>E.list().map(q=>({name:q.name,done:!!(q.d&&q.d.ok)})),
@@ -2387,6 +2408,49 @@ const NP={cache:{},paused:false,pf:0,fb:false,est:3000,t0:0,k:null,segs:[],lines
 </script>
 
 <script>
+"use strict";
+/* ======================================================
+   AUTO FLOW — 모두 제출/준비하면 자동 진행 (교사 '다음' 최소화)
+   ====================================================== */
+(function(){
+  /* ---------- student ---------- */
+  const okey=CUI.keyOf.bind(CUI);
+  CUI.keyOf=function(v){return okey(v)+JSON.stringify([v.adv,v.hold,v.rdy&&v.rdy.me,v.gave,v.give])};
+  const onb=CUI.nextBtn.bind(CUI);
+  CUI.nextBtn=function(v,label){if(v.solo)return onb(v,label);
+    if(v.phase==='stageIntro'||v.phase==='finalIntro'){const r=v.rdy||{n:0,m:0};
+      if(v.adv)return`<p class="center" style="margin-top:14px;font-size:20px">⏱ <b class="htimer mono"></b>초 후 시작합니다!</p>`;
+      if(r.me)return`<p class="center" style="margin-top:14px"><b style="color:var(--lime);font-size:20px">✅ 준비 완료!</b><br><span class="mute">친구들을 기다리는 중 <b class="rdyn">${r.n}/${r.m}</b> · 모두 준비되면 자동으로 시작합니다</span></p>`;
+      return`<div class="center" style="margin-top:14px"><button class="btn btn-gold" style="font-size:19px;padding:14px 24px" onclick="this.disabled=true;this.textContent='전송 중…';CUI.send({t:'act',a:'ready'})">✅ 규칙 이해 완료 · 준비!</button><p class="mute" style="margin-top:6px;font-size:13px">모두 준비를 누르면 자동으로 시작합니다 (<span class="rdyn">${r.n}/${r.m}</span>)</p></div>`}
+    if(v.adv)return`<p class="center" style="margin-top:14px;font-size:17px">⏱ <b class="htimer mono"></b>초 후 자동으로 넘어갑니다</p>`;
+    if(v.hold)return`<p class="center mute" style="margin-top:14px">⏸ 선생님이 자동 진행을 잠시 멈췄어요</p>`;
+    return onb(v,label)};
+  const solved=v=>!!(v.myOk||(v.my&&(v.my.done||v.my.ok)));
+  window.GiveUp={arm(b){if(b.dataset.arm){b.disabled=true;b.textContent='처리 중…';CUI.send({t:'act',a:'giveup'});return}b.dataset.arm=1;b.textContent='정말 그만할까요? 한 번 더 누르기';b.classList.add('btn-red');setTimeout(()=>{if(b.isConnected&&!b.disabled){delete b.dataset.arm;b.textContent='🏳 그만하고 제출 완료';b.classList.remove('btn-red')}},3500)}};
+  const om=CUI.main.bind(CUI);
+  CUI.main=function(v){om(v);if(v.solo||v.phase!=='round'||!v.give)return;const m=$('#cMain');if(!m)return;
+    const ds=v.ds?`<span class="dsn">${v.ds[0]}/${v.ds[1]}</span>명 제출`:'';
+    let h;if(solved(v))h=`<div class="givebar ok">✅ 완료! 다른 친구들을 기다리는 중 · ${ds} · 모두 끝나면 자동으로 넘어갑니다</div>`;
+    else if(v.gave)h=`<div class="givebar ok">🏳 제출 완료 처리됨 · ${ds}<br><small class="mute">시간 안에 계속 풀어도 점수는 인정됩니다</small></div>`;
+    else h=`<div class="givebar"><button class="btn btn-ghost btn-sm" onclick="GiveUp.arm(this)">🏳 그만하고 제출 완료</button><small class="mute">더 풀 수 없으면 눌러 주세요 · ${ds}</small></div>`;
+    m.insertAdjacentHTML('beforeend',h)};
+  const ocr=CUI.render.bind(CUI);
+  CUI.render=function(v){ocr(v);if(v.rdy)$$('.rdyn').forEach(e=>e.textContent=v.rdy.n+'/'+v.rdy.m);if(v.ds)$$('.dsn').forEach(e=>e.textContent=v.ds[0]+'/'+v.ds[1])};
+  /* ---------- host ---------- */
+  Host.toggleAuto=function(){if(this.E){this.E.setHold(!this.E.hold);this.E.flush()}};
+  const ohr=HUI.render.bind(HUI);
+  HUI.render=function(E){ohr(E);const sub=$('#hSub');if(!sub)return;let x='';
+    if(E.phase==='round'){const ds=E.doneStat();if(ds)x=` · 제출 <b>${ds[0]}/${ds[1]}</b> (모두 제출하면 자동 마감)`}
+    else if(E.phase==='stageIntro'||E.phase==='finalIntro'){const[n,m]=E.readyStat();sub.textContent=E.phase==='stageIntro'?'진행자 설명 → 학생 준비':'결승 진출자 발표';x=` · 학생 준비 <b>${n}/${m}</b>`+(E.adv?` · <b class="htimer"></b>초 후 시작`:E.hold?' · ⏸ 자동 시작 멈춤 (다음 ▶)':' — 모두 준비되면 자동 시작')}
+    else if(E.adv)x=` · <b class="htimer"></b>초 후 자동 진행`;
+    else if(E.hold&&/Result$|token/.test(E.phase))x=' · ⏸ 자동 진행 멈춤 — 다음 ▶';
+    if(x)sub.insertAdjacentHTML('beforeend',x);
+    const b=$('#hAuto');if(b){b.textContent=E.hold?'▶ 자동 켜기':'⏸ 자동 멈춤';b.classList.toggle('btn-gold',!!E.hold)}};
+  HUI.help=function(E){return`<b>진행 순서</b><ol style="margin:6px 0 0 18px;line-height:1.9" class="mute"><li>학생 입장 (코드·닉네임·PIN)</li><li>관문 소개 → 학생이 <b>준비</b>를 누르면 자동 시작</li><li>라운드: 모두 제출하면 자동 마감</li><li>결과 화면은 몇 초 뒤 자동으로 다음</li><li>생활동/감옥동 → 연맹의 징표 → 감옥 매치</li><li>결승: 피스 상위 2명</li></ol><p style="margin-top:8px" class="mute">⏸ <b>자동 멈춤</b>을 누르면 결과 화면에서 기다립니다(설명할 때). <b>다음 ▶</b>은 언제든 바로 넘깁니다.</p><p class="mute">💡 대기실에서 학생 이름을 누르면 팀이 바뀝니다.</p>`};
+})();
+</script>
+
+<script>
 /* =========================================================
    v3 NETWORK — Supabase Realtime relay (replaces PeerJS/WebRTC)
    · works through school Wi-Fi (HTTPS/WSS 443 only, no device-to-device traffic)
@@ -2413,7 +2477,7 @@ Host.open=function(restoreCode){const E=this.E;const code=restoreCode||[...Array
   E.sendFn=()=>{};
   E.changed=function(){const key=Host.keyOf(this),urgent=key!==Host.lastKey;if(this._ch){if(!urgent||this._chU)return;clearTimeout(this._ch)}this._chU=urgent;const wait=urgent?60:Math.max(120,Host.sent+900-Date.now());this._ch=setTimeout(()=>{this._ch=null;this._chU=false;this.flush()},wait)};
   E.flush=function(){Host.broadcast();this.onChange(this);Host.save()};
-  clearInterval(this._hb);this._hb=setInterval(()=>{const now=Date.now();let ch=false;E.humans().forEach(p=>{const ls=Host.lastSeen[p.id]||0;const on=now-ls<40000;if(p.conn!==on){p.conn=on;ch=true}});if(ch)E.changed();if(now-Host.sent>8000)Host.pushNow()},4000)};
+  clearInterval(this._hb);this._hb=setInterval(()=>{const now=Date.now();let ch=false;E.humans().forEach(p=>{const ls=Host.lastSeen[p.id]||0;const on=now-ls<40000;if(p.conn!==on){p.conn=on;ch=true}});if(ch){E.checkReady();const ds=E.doneStat();if(ds&&ds[1]&&ds[0]>=ds[1]&&E.phase==='round')E.fire();E.changed()}if(now-Host.sent>8000)Host.pushNow()},4000)};
 Host.keyOf=E=>[E.phase,E.sub,E.si,E.ri,E.tok&&E.tok.pick].join('|');
 Host.pushNow=function(){const E=this.E;if(!E)return;clearTimeout(E._ch);E._ch=null;E._chU=false;this.force=true;E.flush()};
 Host.send=function(payload){if(!this.down)return;try{this.down.send({type:'broadcast',event:'m',payload})}catch(e){}};
@@ -2498,11 +2562,12 @@ const LoadTest={stats:{ok:0,err:0,views:0,lat:[],sendFail:0},bots:[],
   run(code,n){document.body.innerHTML=`<div style="padding:20px;font-family:sans-serif;color:#fff"><h2>가상 학생 ${n}명 접속 테스트 · 방 ${code}</h2><pre id="lt" style="font-size:16px"></pre></div>`;
     for(let i=0;i<n;i++)setTimeout(()=>this.bot(code,'봇'+String(i+1).padStart(2,'0')),i*150);
     setInterval(()=>{const s=this.stats,l=s.lat.slice(-500).sort((a,b)=>a-b);document.getElementById('lt').textContent=`입장 성공 ${s.ok}/${n}\n오류 ${s.err} · 전송 실패 ${s.sendFail}\n받은 화면 갱신 ${s.views}\n지연(ms) 중앙값 ${l[l.length>>1]||0} · 95% ${l[Math.floor(l.length*.95)]||0}`;window.LT=s},1000)},
-  bot(code,name){const sb=RT.client(),S=this.stats,nn=uid();let pid=null,acted='';
+  bot(code,name){const sb=RT.client(),S=this.stats,nn=uid();let pid=null,acted='',rk='';
     const up=m=>RT.post(RT.topic(code,'u'),Object.assign({pid},m)).then(ok=>{if(!ok)S.sendFail++});
     const ch=sb.channel(RT.topic(code,'d'),{config:{broadcast:{self:false}}}).on('broadcast',{event:'m'},({payload:m})=>{
       if(m.t==='ok'&&m.n===nn){pid=m.pid;S.ok++;setInterval(()=>up({t:'hb'}),15000);return}if(m.t==='err'&&m.n===nn){S.err++;return}
       if(m.t!=='S'||!pid)return;const mine=m.p&&m.p[pid];if(!mine)return;S.views++;S.lat.push(Date.now()-m.at);const v=Object.assign({},m.s,mine);(S.last||(S.last={}))[pid]={phase:v.phase,si:v.si,pieces:v.me&&v.me.pieces,code:v.code,stage:v.stage};if(v.code&&v.code!==code)S.cross=(S.cross||0)+1;
+      if((v.phase==='stageIntro'||v.phase==='finalIntro')&&v.rdy&&!v.rdy.me&&rk!==v.phase+v.si){rk=v.phase+v.si;setTimeout(()=>up({t:'act',a:'ready'}),rnd(500,5000))}
       const key=[v.phase,v.sub,v.si,v.ri,v.pz&&v.pz.id,v.pz&&v.pz.turn,v.pz&&v.pz.k,my_t(v)].join('|');if(key===acted||v.phase!=='round'||v.sub==='ready')return;acted=key;
       const A=x=>setTimeout(()=>up(Object.assign({t:'act'},x)),rnd(800,9000));const pz=v.pz||{},my=v.my||{};
       try{switch(v.stage){
