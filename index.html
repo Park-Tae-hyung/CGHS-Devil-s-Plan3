@@ -1189,7 +1189,7 @@ class Engine{
       if(k==='lights'&&s==='guess'&&p.d.target){const tries=rnd(3,6),solve=Math.random()<.8;for(let i=0;i<tries;i++){const last=i===tries-1&&solve;L(15000+i*rnd(18000,32000),A(p,{a:'guess',s:last?p.d.target:Eq.gen()}))}}
     })}
   /* ---------- views ---------- */
-  changed(){if(this._ch)return;this._ch=setTimeout(()=>{this._ch=null;this.flush()},120)}
+  changed(){if(this._ch)return;this._chAt=Date.now();this._ch=setTimeout(()=>{this._ch=null;this.flush()},120)}
   flush(){this.humans().forEach(p=>{if(p.conn)this.sendFn(p.id,{t:'view',v:this.viewFor(p.id)})});this.onChange(this)}
   pub(p){return{id:p.id,name:p.name,pieces:p.pieces,zone:p.zone,ss:p.ss,bot:p.bot,conn:p.conn||p.bot,team:p.team}}
   viewFor(id){const p=this.players[id],k=this.stage,R=this.R,s=this.sub;const v={phase:this.phase,sub:s,si:this.si,seq:this.seq,stage:k,ri:this.ri,rounds:this.rounds,remain:this.deadline?Math.max(0,this.deadline-Date.now()):0,dur:this.dur,code:this.code,solo:this.solo,
@@ -2014,7 +2014,7 @@ Object.assign(RULES,{
 /* ---------- VIDEOS (motion graphic + TTS) ---------- */
 Object.assign(VIDEOS,{
  grass:{title:'LV.2 · 잔디 깔기',scenes:[vT('grass'),{d:7,say:'공원에 나무가 군데군데 있습니다. 잔디 조각을 돌려서 빈칸에 깔아 보세요. 뒤집기는 안 됩니다.',h:vTxt('회전 OK · 뒤집기 NO','나무 칸과 겹치기 금지')},{d:6,say:'덮은 칸 일곱 칸마다 1점, 가장 넓게 덮은 사람은 보너스 1점!',h:vMath('점수 = ⌊덮은 칸 ÷ 7⌋','최다 +1')}]},
- spotdiff:{title:'LV.1 · 달라진 그림 찾기',scenes:[vT('spotdiff'),{d:7,say:'처음 그림을 15초 동안 기억하세요. 그다음 달라진 그림에서 바뀐 칸을 찾아 표시합니다.',h:vTxt('기억 15초 → 찾기 30초','색 · 모양 · 사라짐 · 생김')},{d:6,say:'맞히면 1점, 틀리면 1점 감점. 확실한 것만 표시하세요!',h:vTxt('정답 +1 · 오답 −1','')}]},
+ spotdiff:{title:'LV.1 · 달라진 그림 찾기',scenes:[vT('spotdiff'),{d:7,say:'처음 그림을 15초 동안 기억하세요. 그다음 달라진 그림에서 바뀐 칸을 찾아 표시합니다.',h:vTxt('기억 15초 → 찾기 20~30초','색 · 모양 · 사라짐 · 생김')},{d:6,say:'맞히면 1점, 틀리면 1점 감점. 확실한 것만 표시하세요!',h:vTxt('정답 +1 · 오답 −1','')}]},
  symmetry:{title:'LV.2 · 대칭 퍼즐',scenes:[vT('symmetry'),{d:7,say:'절반만 칠해진 그림을 대칭축이나 대칭의 중심을 기준으로 완성하세요.',h:vMath('(r, c) ↔ (r, 5−c)','세로축 선대칭')},{d:6,say:'점대칭은 백팔십 도 돌린 위치입니다. 먼저 완성할수록 보너스!',h:vMath('(r, c) ↔ (5−r, 5−c)','점대칭')}]},
  mempoker:{title:'LV.3 · 기억 포커',scenes:[vT('mempoker'),{d:7,say:'카드 여덟 장을 잠깐 보여 줍니다. 숫자와 위치를 기억하세요.',h:`<div class="pk-row">${[7,'K',3,7,'A',9,'Q',3].map((x,i)=>`<div class="pk a-pop" style="animation-delay:${i*150}ms">${x}</div>`).join('')}</div>`},{d:7,say:'뒤집힌 카드 중 두 장을 골라 공용 카드 세 장과 가장 센 족보를 만드세요. 여덟 장 중 두 장을 고르는 방법은 이십팔 가지!',h:vMath('₈C₂ = 28','원페어 < 투페어 < 트리플 · 스트레이트 < 풀하우스 < 포카드')}]},
  piggy:{title:'LV.3 · 돼지 저금통',scenes:[vT('piggy'),{d:7,say:'저금통 네 개에 동전이 하나씩 들어가는 장면이 지나갑니다. 검은 동전과 흰 동전을 따로 세세요.',h:vTxt('🐷 🐷 🐷 🐷','처음엔 검은 1 · 흰 1')},{d:6,say:'마지막 질문에 정확히 답하면 2점씩!',h:vTxt('정답 하나에 +2','기록 금지 · 머리로만')}]},
@@ -2477,7 +2477,7 @@ Host.open=function(restoreCode){const E=this.E;const code=restoreCode||[...Array
   E.sendFn=()=>{};
   E.changed=function(){const key=Host.keyOf(this),urgent=key!==Host.lastKey;if(this._ch){if(!urgent||this._chU)return;clearTimeout(this._ch)}this._chU=urgent;const wait=urgent?60:Math.max(120,Host.sent+900-Date.now());this._ch=setTimeout(()=>{this._ch=null;this._chU=false;this.flush()},wait)};
   E.flush=function(){Host.broadcast();this.onChange(this);Host.save()};
-  clearInterval(this._hb);this._hb=setInterval(()=>{const now=Date.now();let ch=false;E.humans().forEach(p=>{const ls=Host.lastSeen[p.id]||0;const on=now-ls<40000;if(p.conn!==on){p.conn=on;ch=true}});if(ch){E.checkReady();const ds=E.doneStat();if(ds&&ds[1]&&ds[0]>=ds[1]&&E.phase==='round')E.fire();E.changed()}if(now-Host.sent>8000)Host.pushNow()},4000)};
+  clearInterval(this._hb);this._hbFn=()=>{const now=Date.now();Host._hbAt=now;const grace=Host._wakeAt&&now-Host._wakeAt<25000;let ch=false;E.humans().forEach(p=>{const ls=Host.lastSeen[p.id]||0;const on=now-ls<40000;if(!on&&grace)return;if(p.conn!==on){p.conn=on;ch=true}});if(ch){E.checkReady();const ds=E.doneStat();if(ds&&ds[1]&&ds[0]>=ds[1]&&E.phase==='round')E.fire();E.changed()}if(now-Host.sent>8000)Host.pushNow()};this._hb=setInterval(()=>this._hbFn(),4000);Host.startGuard()};
 Host.keyOf=E=>[E.phase,E.sub,E.si,E.ri,E.tok&&E.tok.pick].join('|');
 Host.pushNow=function(){const E=this.E;if(!E)return;clearTimeout(E._ch);E._ch=null;E._chU=false;this.force=true;E.flush()};
 Host.send=function(payload){if(!this.down)return;try{this.down.send({type:'broadcast',event:'m',payload})}catch(e){}};
@@ -2600,6 +2600,15 @@ const LoadTest={stats:{ok:0,err:0,views:0,lat:[],sendFail:0},bots:[],
       }}catch(e){}
     }).subscribe(s=>{if(s==='SUBSCRIBED'&&!pid)RT.post(RT.topic(code,'u'),{t:'join',n:nn,name,pin:'1234'})});this.bots.push(sb)}
 };
+
+/* ---------- host keep-alive: background tabs throttle timers; a worker tick keeps deadlines, sends and heartbeats on time ---------- */
+Host._tickAt=Date.now();
+Host.guard=function(){const now=Date.now(),E=this.E;const gap=now-(this._tickAt||now);this._tickAt=now;if(gap>6000)this._wakeAt=now;if(!E||E.solo)return;
+  try{if(E._end&&E.deadline&&now>=E.deadline+60){clearTimeout(E._t);E._end()}
+    if(E._ch&&now-(E._chAt||now)>600){clearTimeout(E._ch);E._ch=null;E.flush()}
+    if(this._hbFn&&now-(this._hbAt||0)>4800)this._hbFn()}catch(e){console.warn('guard',e)}};
+Host.startGuard=function(){if(this._gw)return;try{const u=URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},500)'],{type:'text/javascript'}));this._gw=new Worker(u);this._gw.onmessage=()=>Host.guard()}catch(e){this._gw=1;setInterval(()=>Host.guard(),1000)}
+  document.addEventListener('visibilitychange',()=>Host.guard());window.addEventListener('focus',()=>Host.guard())};
 </script>
 
 <script>
