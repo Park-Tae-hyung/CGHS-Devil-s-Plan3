@@ -546,6 +546,7 @@ button,.btn,label,input,.pcard2,.rcell,[onclick],[data-i],[data-t],[data-rc],[da
 #askBox{position:fixed;inset:0;z-index:9500;background:#05030dcc;display:flex;align-items:center;justify-content:center;padding:20px}#askBox .askin{background:#1c1240;border:1px solid #6d4bd1;border-radius:20px;padding:24px 20px;max-width:380px;width:100%;text-align:center;font-size:18px;font-weight:700}#askBox p{margin:0 0 16px}
 #sendPill{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9400;background:#22d3ee;color:#04121a;font-weight:900;font-size:14px;padding:8px 16px;border-radius:99px;pointer-events:none}
 .hsbtns .btn{white-space:nowrap;letter-spacing:.04em}.hsbtns .btn small{font-size:13px;letter-spacing:0;font-family:var(--hd),sans-serif}
+.mdm{display:inline-flex;align-items:center;justify-content:center;aspect-ratio:16/10;border-radius:20px;background:radial-gradient(circle at 50% 35%,#ff2e88,#5b1fb8 60%,#1c1240);overflow:hidden;container-type:inline-size}.mdm span{font-size:min(90px,46cqw);filter:drop-shadow(0 6px 16px #000a);animation:mdb 2.6s ease-in-out infinite}@keyframes mdb{50%{transform:translateY(-8%) rotate(-4deg)}}
 </style>
 </head>
 
@@ -1240,11 +1241,14 @@ const PVTXT={intro:'천안여고 데블스 플랜에 온 걸 환영한다! 나�
   hit:'셋째 날의 게임은 힛과 스테이다. 한계 숫자를 넘지 않게 카드를 모아라. 한 장 더 받을까, 여기서 멈출까? 확률을 계산하는 사람만이 피스를 가져간다.',
   lights:'드디어 결승, 수식 신호등! 상대가 숨긴 수식을 초록, 노랑, 회색 신호만 보고 맞혀라. 기회는 여섯 번. 마지막에 웃는 자는 누구인가!',
   prison:'감옥동에 온 걸 환영한다. 탈출하고 싶다면 감옥 매치, 그라데이션에서 나를 이겨라. 작은 숫자부터 큰 숫자까지, 일곱 개의 통에 담아 한 판 승부다!'};
-const img=(k,cls='',style='')=>`<img src="${ASSETS[k]}" class="${cls}" style="${style}" alt="" loading="lazy" onerror="this.style.display='none'">`;
+/* phones: 340 students join at once -> do not download the 8MB presenter/hero art or the home-page gallery when entering by QR */
+const LITE=matchMedia('(max-width:820px)').matches,QRIN=LITE&&!!new URLSearchParams(location.search).get('room');let NOIMG=false;
+const PPOST=()=>LITE?'':ASSETS.presenter;
+const img=(k,cls='',style='')=>NOIMG?'':LITE&&k==='presenter'?`<div class="mdm" style="${style}"><span>😈</span></div>`:`<img src="${ASSETS[k]}" class="${cls}" style="${style}" alt="" loading="lazy" onerror="this.style.display='none'">`;
 
 /* ---------- presenter video modal ---------- */
 const PV={open(k){const el=$('#pvm');const src=PVID[k];$('#pvT').textContent=k==='intro'?'진행자 마스터 D · 게임 소개':`진행자 마스터 D · ${k==='prison'?'감옥 매치 그라데이션':STAGES[k].title}`;
-  $('#pvBox').innerHTML=src?`<video src="${src}" controls autoplay playsinline poster="${ASSETS.presenter}" style="width:100%;display:block;background:#000"></video>`:`<div style="position:relative">${img('presenter','','width:100%;display:block')}<div class="vcap">${PVTXT[k]}</div></div>`;
+  $('#pvBox').innerHTML=src?`<video src="${src}" controls autoplay playsinline poster="${PPOST()}" style="width:100%;display:block;background:#000"></video>`:`<div style="position:relative">${img('presenter','','width:100%;display:block')}<div class="vcap">${PVTXT[k]}</div></div>`;
   $('#pvS').textContent=PVTXT[k];el.classList.add('on');SFX.whoosh()},
   close(){$('#pvBox').innerHTML='';$('#pvm').classList.remove('on')}};
 document.body.insertAdjacentHTML('beforeend',`<div class="modal" id="pvm" onclick="if(event.target.id==='pvm')PV.close()"><div class="vbox" style="width:min(980px,100%);border-radius:20px;overflow:hidden;border:1px solid var(--line);background:#050407"><div id="pvBox"></div><div class="vbar"><span class="vtitle" id="pvT"></span><span class="grow"></span><button onclick="PV.close()">✕</button></div><div class="mute" id="pvS" style="padding:10px 16px 14px;font-size:14px"></div></div></div>`);
@@ -1264,7 +1268,7 @@ const T={dl:0,dur:0,last:-1,set(rem,dur){this.dl=rem?Date.now()+rem:0;this.dur=d
    ========================================================= */
 function lvIdx(k){return STAGES[k]?STAGES[k].lvn:0}
 function renderHome(){
-  $('#heroArt').src=ASSETS.hero;$('#pvArt').src=ASSETS.presenter;
+  if(!QRIN){$('#heroArt').src=ASSETS.hero;$('#pvArt').src=ASSETS.presenter}
   $('#planCards').innerHTML=['rect','tower','hit','lights'].map((k,i)=>{const s=STAGES[k];return`<div class="pcard reveal st-${k}" style="transition-delay:${i*90}ms">${img(k,'pimg')}<div class="day">${s.day}</div><span class="tag ${s.lv}">${s.level}${k==='rect'?' · 팀전':k==='lights'?' · 1:1 결승':' · 개인전'}</span><div class="gname">${s.title}</div><div class="math">∑ ${s.math}</div><p>${s.desc}</p><div class="meter"><i style="width:${s.lvn*25}%"></i></div><div class="acts"><button class="btn btn-red btn-sm" onclick="PV.open('${k}')">🎤 진행자 설명</button><button class="btn btn-ghost btn-sm" onclick="Video.open('${k}')">🎬 룰 애니메이션</button></div></div>`}).join('');
   $('#vgrid').innerHTML=[['intro','게임 소개 · 악마의 계약','presenter'],['rect','DAY 1 · 네모 세기','rect'],['tower','DAY 2 · 수식의 탑','tower'],['hit','DAY 3 · 힛 & 스테이','hit'],['lights','FINAL · 수식 신호등','lights'],['prison','감옥 매치 · 그라데이션','zones']].map(([k,t,a])=>`<div class="vcard reveal"><div class="vthumb">${img(a,'','position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.75')}<div class="play" onclick="PV.open('${k}')">▶</div></div><div class="vinfo"><b>${t}</b><div class="row" style="margin-top:8px"><button class="btn btn-red btn-sm" onclick="PV.open('${k}')">🎤 진행자 영상</button>${VIDEOS[k]?`<button class="btn btn-ghost btn-sm" onclick="Video.open('${k}')">🎬 애니메이션</button>`:''}</div></div></div>`).join('');
   $('#ruleTabs').innerHTML=['rect','tower','hit','lights','prison'].map((k,i)=>`<button class="${i?'':'on'}" data-k="${k}">${k==='prison'?'감옥 · 그라데이션':STAGES[k].day+' '+STAGES[k].title}</button>`).join('');
@@ -1731,7 +1735,7 @@ const PAUD={cubes:'hf_20261203_145414_6a0db690-1590-42fd-8648-7e580250b94e.wav',
 Object.assign(PVTXT,{cubes:'입문 관문, 큐브 세기! 계단처럼 쌓인 큐브 더미를 보고 모두 몇 개인지 맞혀라. 보이지 않는 큐브까지 세는 사람이 이긴다!',flags:'만국기! 화면에 지나가는 국기와 나라 이름의 순서를 기억하라. 순서대로 많이 맞힐수록 피스를 얻는다.',hidden:'히든 워드! 숨겨진 수학 용어를 찾아라. 힌트 단어와 유사도 점수가 하나씩 공개된다. 빨리 맞힐수록 점수가 크다.',code:'비밀 코드! A는 1, B는 2, Z는 26. 조건을 모두 만족하는 알파벳 네 개를 찾아, 작은 수부터 눌러라.',heavy13:'무거운 13! 무게 카드와 엘리베이터를 몰래 골라라. 무게의 합이 13 이상이 되는 순간 삐! 벌점은 마지막에 탄 사람의 몫이다.',either:'양자택일! 모두를 위한 선택인가, 나만을 위한 선택인가. 다른 사람들의 선택에 따라 내 점수가 달라진다.',market:'미스터리 거래소! 세 종목의 가격은 숨겨진 규칙을 따른다. 그래프를 읽고 규칙을 찾아내, 자산을 불려라.',gems:'보석 암시장! 보석을 시장에 팔아라. 단, 같은 보석을 판 사람끼리는 값을 나눠 가진다. 남들이 안 파는 보석을 노려라.',auction:'경매 빙고! 숫자 타일을 비공개로 입찰해 내 빙고판에 놓아라. 한 줄의 합이 15가 되면 큰 점수다.',roulette:'러시안 룰렛! 여섯 칸 중 한 칸에 악마가 숨어 있다. 한 칸씩 열릴 때마다 남을지 떠날지 결정하라. 확률은 점점 무서워진다.',omok:'포인트 오목! 팀원과 함께 포인트를 걸어 원하는 자리에 돌을 놓아라. 먼저 다섯 개를 잇는 팀이 승리한다.',colorlink:'컬러 링크! 같은 색 점끼리 선으로 이어라. 선은 겹칠 수 없고, 모든 칸을 채워야 한다. 가장 빨리 완성하는 사람이 이긴다.',gradation:PVTXT.prison});
 const titleOf=k=>k==='intro'?'게임 소개':k==='prison'?'감옥 매치 · 그라데이션':STAGES[k]?STAGES[k].title:k;
 PV.open=function(k){const el=$('#pvm');$('#pvT').textContent='진행자 마스터 D · '+titleOf(k);const src=PVID[k],au=PAUD[k];
-  if(src)$('#pvBox').innerHTML=`<video src="${src}" controls autoplay playsinline poster="${ASSETS.presenter}" style="width:100%;display:block;background:#000"></video>`;
+  if(src)$('#pvBox').innerHTML=`<video src="${src}" controls autoplay playsinline poster="${PPOST()}" style="width:100%;display:block;background:#000"></video>`;
   else{$('#pvBox').innerHTML=`<div class="vcardp"><div class="vcbg">${img(k,'','')}</div><div class="vchost">${img('presenter','talk','')}</div><div class="vcwave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="vcap" id="pvCap">${PVTXT[k]||''}</div></div>${au?`<audio id="pvAu" src="${CDN+au}" autoplay controls style="width:100%;display:block"></audio>`:''}`;
     const a=$('#pvAu');if(a){a.onplay=()=>$('#pvBox .vcardp').classList.add('on');a.onpause=a.onended=()=>$('#pvBox .vcardp').classList.remove('on');a.play().catch(()=>{})}}
   $('#pvS').textContent=PVTXT[k]||'';el.classList.add('on');SFX.whoosh()};
@@ -1889,7 +1893,7 @@ VIDEOS.intro.scenes[5].say='모든 관문이 끝나면 피스 상위 두 명만 
 
 /* ---------- home page (17 games) ---------- */
 renderHome=function(){
-  $('#heroArt').src=ASSETS.hero;$('#pvArt').src=ASSETS.presenter;
+  if(!QRIN){$('#heroArt').src=ASSETS.hero;$('#pvArt').src=ASSETS.presenter}
   $('#planCards').innerHTML=[1,2,3,4,5].map(l=>`<div class="lvrow reveal lv${l}"><div class="lvhead"><span class="lvnum">LV.${l}</span><span class="lvname">${LV[l][0]}</span><span class="lvdesc">${['','관찰하며 감각 깨우기','원리를 익히는 도전','기억과 추리를 함께','정보와 자원을 관리하기','끝까지 읽고 증명하기 · 결승'][l]}</span><span class="lvcount">${ORDER.filter(k=>STAGES[k].lvn===l).length}게임</span></div><div class="glist">${ORDER.filter(k=>STAGES[k].lvn===l).map(k=>{const s=STAGES[k];return`<article class="gcard st-${k}"><div class="gimg">${img(k)}</div><div class="gbody"><div class="gtags"><span class="chip">${s.cat}</span><span class="chip m">${s.mode}</span></div><h3 class="gname">${s.title}</h3><div class="gmath">∑ ${s.math}</div><p class="gdesc">${s.desc}</p><div class="gacts"><button class="btn btn-red btn-sm" onclick="PV.open('${k}')">🎤 진행자</button><button class="btn btn-ghost btn-sm" onclick="Video.open('${k}')">🎬 애니메이션</button><button class="btn btn-ghost btn-sm" onclick="showRuleJump('${k}')">📖 룰북</button><button class="btn btn-ghost btn-sm" onclick="UI.openSoloFor('${k}')">😈 연습</button></div></div></article>`}).join('')}</div></div>`).join('');
   $('#vgrid').innerHTML=['intro',...ORDER,'prison'].filter(k=>k!=='gradation').map(k=>`<div class="vcard reveal"><div class="vthumb">${img(k==='intro'?'presenter':k==='prison'?'zones':k,'','position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.75')}<div class="play" onclick="PV.open('${k}')">▶</div><span class="vbadge">${PVID[k]?'🎥 진행자 영상':'🎙 음성 카드'}</span></div><div class="vinfo"><b>${titleOf(k)}</b><div class="row" style="margin-top:8px"><button class="btn btn-red btn-sm" onclick="PV.open('${k}')">🎤 진행자</button>${VIDEOS[k]?`<button class="btn btn-ghost btn-sm" onclick="Video.open('${k}')">🎬 애니메이션</button>`:''}</div></div></div>`).join('');
   $('#ruleTabs').innerHTML=ORDER.concat(['prison']).map((k,i)=>`<button class="${i?'':'on'}" data-k="${k}">${k==='prison'?'감옥 매치':STAGES[k].title}</button>`).join('');
@@ -2380,7 +2384,7 @@ const NP={cache:{},paused:false,pf:0,fb:false,est:3000,t0:0,k:null,segs:[],lines
   build(k){this.k=k;this.segs=NARR[k];this.lines=[];this.segs.forEach((s,si)=>{const tot=s.t.reduce((a,x)=>a+x.length,0);let acc=0;s.t.forEach(t=>{this.lines.push({si,t,f0:acc/tot,f1:(acc+t.length)/tot});acc+=t.length})})},
   open(k){this.stop();this.build(k);const el=$('#pvm');const title=XTITLE[k]||(STAGES[k]?STAGES[k].title:k);$('#pvT').textContent='진행자 마스터 D · '+title;
     const clip=this.hostClip(k),art=ASSETS[k]||ASSETS.hero;
-    $('#pvBox').innerHTML=`<div class="np" id="npBox"><div class="np-bg">${art?`<img src="${art}" alt="">`:''}</div>${art&&k!=='join'&&k!=='zones'?`<div class="np-art"><img src="${art}" alt=""></div>`:''}${clip?`<video class="np-host" src="${clip}" autoplay muted loop playsinline poster="${ASSETS.presenter}"></video>`:`<img class="np-hostimg" src="${ASSETS.presenter}" alt="">`}
+    $('#pvBox').innerHTML=`<div class="np" id="npBox"><div class="np-bg">${art?`<img src="${art}" alt="">`:''}</div>${art&&k!=='join'&&k!=='zones'?`<div class="np-art"><img src="${art}" alt=""></div>`:''}${clip?`<video class="np-host" src="${clip}" autoplay muted loop playsinline poster="${PPOST()}"></video>`:`<img class="np-hostimg" src="${ASSETS.presenter}" alt="">`}
       <div class="np-eq"><i></i><i style="animation-delay:.15s"></i><i style="animation-delay:.3s"></i><i style="animation-delay:.45s"></i><i style="animation-delay:.6s"></i></div>
       <div class="np-dots">${this.lines.map(()=>'<i></i>').join('')}</div><div class="np-cap"><span class="who">마스터 D</span><span class="ln" id="npCap"></span></div></div>
       <div class="np-ctl"><button id="npPrev">⏮ 이전</button><button id="npPlay" class="hl">⏸ 일시정지</button><button id="npNext">다음 ⏭</button><button id="npAgain">↺ 처음부터</button>${VIDEOS[k]?`<button id="npAnim">🎬 그림으로 다시 보기</button>`:''}${RULES[k]?`<button id="npRule">📖 룰북</button>`:''}</div>`;
@@ -2415,7 +2419,7 @@ const NP={cache:{},paused:false,pf:0,fb:false,est:3000,t0:0,k:null,segs:[],lines
   if(E.phase==='champion'&&AMB.champ)h=`<div class="champ-bg"><video src="${AMB.champ}" autoplay muted loop playsinline></video></div>`+h;return h};
   const orr=HUI.render.bind(HUI);let last='';HUI.render=function(E){const key=E.phase+'|'+E.si;if(E.phase==='stageIntro'&&key!==last&&AMB.gate){const st=STAGES[E.stage];let fx=$('#gateFx');if(fx)fx.remove();document.body.insertAdjacentHTML('beforeend',`<div id="gateFx"><video src="${AMB.gate}" autoplay muted playsinline></video><b>${st?st.title:''}</b></div>`);setTimeout(()=>{const f=$('#gateFx');if(f)f.remove()},4300)}last=key;return orr(E)}})();
 /* client: show the gate clip briefly on stage intro too */
-(function(){const om=CUI.main.bind(CUI);CUI.main=function(v){om(v);if(v.phase==='stageIntro'&&AMB.gate&&!v.solo){const m=$('#cMain');if(m&&!m.querySelector('.amb-banner'))m.insertAdjacentHTML('afterbegin',`<div class="amb-banner" style="height:140px"><video src="${AMB.gate}" autoplay muted playsinline></video><div>${STAGES[v.stage]?STAGES[v.stage].title:''}</div></div>`)}}})();
+(function(){const om=CUI.main.bind(CUI);CUI.main=function(v){om(v);if(v.phase==='stageIntro'&&AMB.gate&&!v.solo&&!LITE){const m=$('#cMain');if(m&&!m.querySelector('.amb-banner'))m.insertAdjacentHTML('afterbegin',`<div class="amb-banner" style="height:140px"><video src="${AMB.gate}" autoplay muted playsinline></video><div>${STAGES[v.stage]?STAGES[v.stage].title:''}</div></div>`)}}})();
 </script>
 
 <script>
@@ -2475,7 +2479,8 @@ const RT={
   ok(){if(!window.supabase||!window.supabase.createClient){toast('실시간 연결 모듈을 불러오지 못했어요. 페이지를 새로고침해 주세요.',4000);return false}return true},
   client(){return window.supabase.createClient(SB.url,SB.key,{auth:{persistSession:false,autoRefreshToken:false},realtime:{params:{eventsPerSecond:40},heartbeatIntervalMs:15000}})},
   topic:(code,dir)=>`dp3-${String(code).toLowerCase()}-${dir}`,
-  async post(topic,payload,tries=3){for(let i=0;i<tries;i++){try{const r=await fetch(SB.url+'/realtime/v1/api/broadcast',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({messages:[{topic,event:'m',payload,private:false}]}),keepalive:true});if(r.ok)return true}catch(e){}await new Promise(r=>setTimeout(r,400*(i+1)))}return false}
+  /* small REST message; retried for ~8s (Wi-Fi hiccup, server busy) before giving up */
+  async post(topic,payload,tries=6){for(let i=0;i<tries;i++){let ctl=null,tm=null;try{ctl=typeof AbortController!=='undefined'?new AbortController():null;if(ctl)tm=setTimeout(()=>ctl.abort(),6000);const r=await fetch(SB.url+'/realtime/v1/api/broadcast',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({messages:[{topic,event:'m',payload,private:false}]}),signal:ctl?ctl.signal:undefined});clearTimeout(tm);if(r.ok)return true;if(r.status===400||r.status===401||r.status===403||r.status===422)return false}catch(e){clearTimeout(tm)}if(payload&&payload.t==='hb'&&i>=1)return true;await new Promise(x=>setTimeout(x,[250,500,1000,2000,3000][Math.min(i,4)]*(.7+Math.random()*.6)))}return false}
 };
 
 /* ---------------- HOST ---------------- */
@@ -2512,7 +2517,11 @@ Host.onUp=function(m){if(!m||typeof m!=='object')return;const E=this.E;
   const pid=m.pid;if(!pid||!E.players[pid])return m.pid&&m.t!=='hb'?this.send({t:'gone',pid:m.pid}):null;
   this.lastSeen[pid]=Date.now();const p=E.players[pid];if(!p.conn){p.conn=true;E.changed()}
   if(m.t==='hb')return;if(m.t==='sync'){E.changed();return}
-  if(m.t==='act'){const x=Object.assign({},m);delete x.pid;E.onMsg(pid,x)}};
+  if(m.t==='act'){
+    /* a re-sent or late answer must not count twice or leak into the next step */
+    if(m.mid){const sn=this.seenMid||(this.seenMid=new Map());if(sn.has(m.mid))return;sn.set(m.mid,1);if(sn.size>3000)sn.delete(sn.keys().next().value)}
+    if(m.pk&&m.pk!==[E.phase,E.sub,E.si,E.ri].join('|')){E.changed();return}
+    const x=Object.assign({},m);delete x.pid;delete x.mid;delete x.pk;E.onMsg(pid,x)}};
 Host.qr=function(){const code=this.E.code,base=location.origin+location.pathname.replace(/index\.html?$/,''),web=location.protocol.startsWith('http');const u=web?base+'?room='+code:'';this.joinUrl=u;const el=$('#hQR');el.innerHTML='';
   if(!web){el.classList.remove('hidden');el.style.background='transparent';el.innerHTML=`<button class="btn btn-ghost btn-sm" onclick="toast('QR 입장은 인터넷 주소(GitHub 페이지)로 연 화면에서만 됩니다. 파일을 직접 열었다면 학생은 사이트에서 방 코드 ${code}를 입력하세요.',6000)">⚠ QR 안내</button>`;return}
   if(!window.QRCode){el.classList.remove('hidden');el.style.background='transparent';el.innerHTML=`<button class="btn btn-ghost btn-sm" onclick="Host.bigQR()">입장 주소</button>`;return}
@@ -2566,7 +2575,7 @@ const Client={sb:null,ch:null,code:'',name:'',pin:'',pid:null,n:null,ok:false,la
   status(ok,txt){const e=$('#cNet');if(e)e.innerHTML=ok?'<span class="conn-ok">● 연결됨</span>':`<span class="conn-bad">● ${txt||'재연결 중'}</span>`}
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!Client.pid||Solo.E)return;Client.wake();if(Date.now()-Client.lastS>4000){Client.up({t:'sync'});setTimeout(()=>Client.watch(),2500)}});
-CUI.send=m=>{if(Solo.E)return setTimeout(()=>Solo.E.onMsg('me',m),0);if(Client.ok){if(m.t==='act'&&window.sendPill)sendPill(true);Client.up(m)}else toast('연결 중입니다. 잠시 후 다시 눌러 주세요.')};
+CUI.send=m=>{if(Solo.E)return setTimeout(()=>Solo.E.onMsg('me',m),0);if(Client.ok){if(m.t==='act'){if(window.sendPill)sendPill(true);const v=CUI.v;m=Object.assign({},m,{mid:uid(),pk:v?[v.phase,v.sub,v.si,v.ri].join('|'):undefined})}Client.up(m)}else toast('연결 중입니다. 잠시 후 다시 눌러 주세요.')};
 /* lobby: big QR next to JOIN THE GAME */
 (function(){const om=HUI.main.bind(HUI);HUI.main=function(E){let h=om(E);if(E.phase==='lobby'&&Host.qrData){h=`<div class="row" style="gap:18px;align-items:center;justify-content:center;margin-bottom:14px;flex-wrap:wrap"><img src="${Host.qrData}" onclick="Host.bigQR()" style="width:min(240px,30vw);background:#fff;padding:10px;border-radius:16px;cursor:zoom-in" alt="입장 QR"><div style="font:900 22px/1.5 sans-serif">📱 휴대폰 카메라로 QR을 찍으면<br>방 코드 <span style="color:var(--gold);letter-spacing:.2em">${E.code}</span>가 자동 입력돼요<br><small class="mute" style="font-weight:500">QR을 누르면 크게 보여요</small></div></div>`+h}return h}})();
 /* QR entry: room code banner + focus nickname */
@@ -2592,7 +2601,7 @@ const LoadTest={stats:{ok:0,err:0,views:0,lat:[],sendFail:0},bots:[],
       if(v.phase==='token'&&v.tok&&!v.tok.pick&&v.tok.by===pid&&rk!=='tok'+v.si){rk='tok'+v.si;const c=v.tok.choices;S.tok=(S.tok||0)+1;setTimeout(()=>up({t:'act',a:'token',who:c[Math.floor(Math.random()*c.length)].id}),rnd(800,3000))}
       if((v.phase==='stageIntro'||v.phase==='finalIntro')&&v.rdy&&!v.rdy.me&&rk!==v.phase+v.si){rk=v.phase+v.si;setTimeout(()=>up({t:'act',a:'ready'}),rnd(500,5000))}
       const key=[v.phase,v.sub,v.si,v.ri,v.pz&&v.pz.id,v.pz&&v.pz.turn,v.pz&&v.pz.k,my_t(v)].join('|');if(key===acted||v.phase!=='round'||v.sub==='ready')return;acted=key;
-      const A=x=>setTimeout(()=>up(Object.assign({},x,{t:'act'})),rnd(800,9000));const pz=v.pz||{},my=v.my||{};
+      const pk=[v.phase,v.sub,v.si,v.ri].join('|'),A=x=>setTimeout(()=>up(Object.assign({},x,{t:'act',mid:uid(),pk})),rnd(800,9000));const pz=v.pz||{},my=v.my||{};
       try{switch(v.stage){
         case'cubes':A({a:'ans',v:rnd(8,30)});break;
         case'rect':{const g=pz.grid,n=g.length;for(let k=0;k<3;k++){const r1=rnd(0,n-1),c1=rnd(0,n-1);A({a:'rect',r:[r1,c1,Math.min(n-1,r1+rnd(0,1)),Math.min(n-1,c1+rnd(0,1))]})}break}
@@ -2638,7 +2647,7 @@ Host.startGuard=function(){if(this._gw)return;const wl=async()=>{try{if('wakeLoc
 <script>
 $('#muteBtn').onclick=()=>{SFX.on=!SFX.on;$('#muteBtn').textContent=SFX.on?'🔊':'🔇'};
 ['jCode','jName','jPin'].forEach(id=>$('#'+id).addEventListener('keydown',e=>{if(e.key==='Enter')Client.join()}));
-renderHome();
+NOIMG=QRIN;renderHome();NOIMG=false;
 if(new URLSearchParams(location.search).get('room'))UI.openJoin();
 window.addEventListener('beforeunload',e=>{if(Host.E&&Host.E.phase!=='lobby'){e.preventDefault();e.returnValue=''}});
 </script>
