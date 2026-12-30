@@ -2479,6 +2479,9 @@ const RT={
   ok(){if(!window.supabase||!window.supabase.createClient){toast('실시간 연결 모듈을 불러오지 못했어요. 페이지를 새로고침해 주세요.',4000);return false}return true},
   client(){return window.supabase.createClient(SB.url,SB.key,{auth:{persistSession:false,autoRefreshToken:false},realtime:{params:{eventsPerSecond:40},heartbeatIntervalMs:15000}})},
   topic:(code,dir)=>`dp3-${String(code).toLowerCase()}-${dir}`,
+  /* student -> teacher: REST first; if that is not through within 1.2s, also send over the live socket (second path). The teacher side ignores duplicates */
+  async relay(code,ch,m){let ok=false;const a=this.post(this.topic(code,'u'),m).then(r=>{ok=ok||r;return r});await new Promise(r=>setTimeout(r,1200));if(ok)return true;
+    try{if(ch&&ch.state==='joined'){const r=await ch.send({type:'broadcast',event:'u',payload:m});if(r==='ok')return true}}catch(e){}return a},
   /* small REST message; retried for ~8s (Wi-Fi hiccup, server busy) before giving up */
   async post(topic,payload,tries=6){for(let i=0;i<tries;i++){let ctl=null,tm=null;try{ctl=typeof AbortController!=='undefined'?new AbortController():null;if(ctl)tm=setTimeout(()=>ctl.abort(),6000);const r=await fetch(SB.url+'/realtime/v1/api/broadcast',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({messages:[{topic,event:'m',payload,private:false}]}),signal:ctl?ctl.signal:undefined});clearTimeout(tm);if(r.ok)return true;if(r.status===400||r.status===401||r.status===403||r.status===422)return false}catch(e){clearTimeout(tm)}if(payload&&payload.t==='hb'&&i>=1)return true;await new Promise(x=>setTimeout(x,[250,500,1000,2000,3000][Math.min(i,4)]*(.7+Math.random()*.6)))}return false}
 };
@@ -2490,7 +2493,7 @@ Host.open=function(restoreCode){const E=this.E;const code=restoreCode||[...Array
   try{this.sb&&this.sb.removeAllChannels()}catch(e){}this.sb=RT.client();$('#hNet').textContent='연결 준비 중…';
   let ready=0;const st=s=>{if(s==='SUBSCRIBED'){ready++;if(ready>=2){$('#hNet').innerHTML='<span class="conn-ok">● 접속 대기 중</span>';this.qr();this.pushNow()}}else if(s==='CHANNEL_ERROR'||s==='TIMED_OUT'){$('#hNet').innerHTML='<span class="conn-bad">● 재연결 중…</span>'}else if(s==='CLOSED'){$('#hNet').innerHTML='<span class="conn-bad">● 연결 끊김 · 재시도</span>'}};
   this.up=this.sb.channel(RT.topic(code,'u'),{config:{broadcast:{self:false}}}).on('broadcast',{event:'m'},({payload})=>this.onUp(payload)).subscribe(st);
-  this.down=this.sb.channel(RT.topic(code,'d'),{config:{broadcast:{self:false}}}).subscribe(st);
+  this.down=this.sb.channel(RT.topic(code,'d'),{config:{broadcast:{self:false}}}).on('broadcast',{event:'u'},({payload})=>this.onUp(payload)).subscribe(st);
   /* engine hooks: throttled broadcast instead of per-player sends */
   E.sendFn=()=>{};
   E.changed=function(){const key=Host.keyOf(this),urgent=key!==Host.lastKey;if(this._ch){if(!urgent||this._chU)return;clearTimeout(this._ch)}this._chU=urgent;const wait=urgent?60:Math.max(120,Host.sent+900-Date.now());this._ch=setTimeout(()=>{this._ch=null;this._chU=false;this.flush()},wait)};
@@ -2558,7 +2561,7 @@ const Client={sb:null,ch:null,code:'',name:'',pin:'',pid:null,n:null,ok:false,la
     clearTimeout(this._jt);const t0=Date.now();const chk=()=>{if(this.ok)return;if(sent){this.sendJoin(true);return}
       if(Date.now()-t0<30000){$('#jErr').innerHTML='<span class="mute">접속자가 많거나 인터넷이 느려요. 자동으로 다시 시도하는 중…</span>';this._jt=setTimeout(chk,2500);return}
       $('#jErr').innerHTML='연결하지 못했어요. 와이파이(또는 데이터)를 확인하고 다시 눌러 주세요.<br><small>여러 명이 같은 문제라면 선생님께 알려 주세요(동시 접속 한도).</small>';this.unlock()};this._jt=setTimeout(chk,5000)},
-  async sendJoin(retry){const ok=await RT.post(RT.topic(this.code,'u'),{t:'join',n:this.n,name:this.name,pin:this.pin});
+  async sendJoin(retry){const ok=await RT.relay(this.code,this.ch,{t:'join',n:this.n,name:this.name,pin:this.pin});if(this.ok)return;
     if(!ok){$('#jErr').textContent='서버에 메시지를 보내지 못했어요. 인터넷 연결을 확인해 주세요.';this.unlock();return}
     clearTimeout(this._jt2);this._jt2=setTimeout(()=>{if(this.ok)return;if(!retry){this.sendJoin(true);return}$('#jErr').innerHTML='방을 찾을 수 없어요.<br><small>① 방 코드 확인 ② 선생님 화면(방)이 열려 있는지 확인 ③ 잠시 후 다시 시도</small>';this.unlock();try{this.sb.removeAllChannels()}catch(e){}},retry?8000:6000)},
   unlock(){$('#jBtn')&&($('#jBtn').disabled=false)},
@@ -2571,7 +2574,7 @@ const Client={sb:null,ch:null,code:'',name:'',pin:'',pid:null,n:null,ok:false,la
   /* no screen update for 20s: ask again; 32s+: the socket is probably dead (phone slept, Wi-Fi changed) -> open a new one, keeping the same student */
   watch(){if(!this.pid||!this.name)return;const gap=Date.now()-this.lastS;if(gap>32000&&Date.now()-(this._rc||0)>20000){this._rc=Date.now();this.status(false,'다시 연결하는 중');this.connect();return}if(this.ok&&gap>20000){this.status(false,'선생님 화면 확인 중');this.up({t:'sync'})}},
   async wake(){try{if('wakeLock'in navigator&&document.visibilityState==='visible')this._wl=await navigator.wakeLock.request('screen')}catch(e){}},
-  up(m){if(!this.pid)return Promise.resolve(false);return RT.post(RT.topic(this.code,'u'),Object.assign({},m,{pid:this.pid})).then(ok=>{if(!ok)toast('전송 실패 · 인터넷 연결을 확인하세요');return ok})},
+  up(m){if(!this.pid)return Promise.resolve(false);return RT.relay(this.code,this.ch,Object.assign({},m,{pid:this.pid})).then(ok=>{if(!ok)toast('전송 실패 · 인터넷 연결을 확인하세요');return ok})},
   status(ok,txt){const e=$('#cNet');if(e)e.innerHTML=ok?'<span class="conn-ok">● 연결됨</span>':`<span class="conn-bad">● ${txt||'재연결 중'}</span>`}
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!Client.pid||Solo.E)return;Client.wake();if(Date.now()-Client.lastS>4000){Client.up({t:'sync'});setTimeout(()=>Client.watch(),2500)}});
@@ -2594,7 +2597,7 @@ const LoadTest={stats:{ok:0,err:0,views:0,lat:[],sendFail:0},bots:[],
     for(let i=0;i<n;i++)setTimeout(()=>this.bot(code,'봇'+String(i+1).padStart(2,'0')),i*150);
     setInterval(()=>{const s=this.stats,l=s.lat.slice(-500).sort((a,b)=>a-b);document.getElementById('lt').textContent=`입장 성공 ${s.ok}/${n}\n오류 ${s.err} · 전송 실패 ${s.sendFail}\n받은 화면 갱신 ${s.views}\n지연(ms) 중앙값 ${l[l.length>>1]||0} · 95% ${l[Math.floor(l.length*.95)]||0}`;window.LT=s},1000)},
   bot(code,name){const sb=RT.client(),S=this.stats,nn=uid();let pid=null,acted='',rk='';
-    const up=m=>RT.post(RT.topic(code,'u'),Object.assign({},m,{pid})).then(ok=>{if(!ok)S.sendFail++});
+    const up=m=>RT.relay(code,ch,Object.assign({},m,{pid})).then(ok=>{if(!ok)S.sendFail++});
     const ch=sb.channel(RT.topic(code,'d'),{config:{broadcast:{self:false}}}).on('broadcast',{event:'m'},({payload:m})=>{
       if(m.t==='ok'&&m.n===nn){pid=m.pid;S.ok++;setInterval(()=>up({t:'hb'}),15000);return}if(m.t==='err'&&m.n===nn){S.err++;return}
       if(m.t!=='S'||!pid)return;const mine=m.p&&m.p[pid];if(!mine)return;S.views++;S.lat.push(Date.now()-m.at);const v=mergeView(m.s,mine);(S.last||(S.last={}))[pid]={phase:v.phase,si:v.si,pieces:v.me&&v.me.pieces,code:v.code,stage:v.stage};if(v.code&&v.code!==code)S.cross=(S.cross||0)+1;
