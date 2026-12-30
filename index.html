@@ -2480,10 +2480,10 @@ const RT={
   client(){return window.supabase.createClient(SB.url,SB.key,{auth:{persistSession:false,autoRefreshToken:false},realtime:{params:{eventsPerSecond:40},heartbeatIntervalMs:15000}})},
   topic:(code,dir)=>`dp3-${String(code).toLowerCase()}-${dir}`,
   /* student -> teacher: REST first; if that is not through within 1.2s, also send over the live socket (second path). The teacher side ignores duplicates */
-  async relay(code,ch,m){let ok=false;const a=this.post(this.topic(code,'u'),m).then(r=>{ok=ok||r;return r});await new Promise(r=>setTimeout(r,1200));if(ok)return true;
-    try{if(ch&&ch.state==='joined'){const r=await ch.send({type:'broadcast',event:'u',payload:m});if(r==='ok')return true}}catch(e){}return a},
+  async relay(code,ch,m){let ok=false;const lim={n:6};const a=this.post(this.topic(code,'u'),m,lim).then(r=>{ok=ok||r;return r});await new Promise(r=>setTimeout(r,1200));if(ok)return true;
+    try{if(ch&&ch.state==='joined'){const r=await ch.send({type:'broadcast',event:'u',payload:m});if(r==='ok'){lim.n=3;return true}}}catch(e){}return a},
   /* small REST message; retried for ~8s (Wi-Fi hiccup, server busy) before giving up */
-  async post(topic,payload,tries=6){for(let i=0;i<tries;i++){let ctl=null,tm=null;try{ctl=typeof AbortController!=='undefined'?new AbortController():null;if(ctl)tm=setTimeout(()=>ctl.abort(),6000);const r=await fetch(SB.url+'/realtime/v1/api/broadcast',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({messages:[{topic,event:'m',payload,private:false}]}),signal:ctl?ctl.signal:undefined});clearTimeout(tm);if(r.ok)return true;if(r.status===400||r.status===401||r.status===403||r.status===422)return false}catch(e){clearTimeout(tm)}if(payload&&payload.t==='hb'&&i>=1)return true;await new Promise(x=>setTimeout(x,[250,500,1000,2000,3000][Math.min(i,4)]*(.7+Math.random()*.6)))}return false}
+  async post(topic,payload,lim={n:6}){for(let i=0;i<lim.n;i++){let ctl=null,tm=null;try{ctl=typeof AbortController!=='undefined'?new AbortController():null;if(ctl)tm=setTimeout(()=>ctl.abort(),6000);const r=await fetch(SB.url+'/realtime/v1/api/broadcast',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({messages:[{topic,event:'m',payload,private:false}]}),signal:ctl?ctl.signal:undefined});clearTimeout(tm);if(r.ok)return true;if(r.status===400||r.status===401||r.status===403||r.status===422)return false}catch(e){clearTimeout(tm)}if(payload&&payload.t==='hb'&&i>=1)return true;await new Promise(x=>setTimeout(x,[250,500,1000,2000,3000][Math.min(i,4)]*(.7+Math.random()*.6)))}return false}
 };
 
 /* ---------------- HOST ---------------- */
